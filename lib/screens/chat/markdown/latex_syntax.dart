@@ -15,14 +15,15 @@ const kLatexInlineTag = 'latex-inline';
 
 /// 独立公式块 tag。
 const kLatexBlockTag = 'latex-block';
+const kPendingLatexTag = 'latex-pending';
 
 /// `$` 定界符内的内容：首尾不得为空白，故 `价格 $5 和 $6` 这类金额不会被误判。
 const _mathBody = r'[^\s$][^$\n]*[^\s$]|[^\s$]';
 
 /// 拼出行内公式正则。`$$..$$` 的分支必须排在 `$..$` 之前。
 /// 用占位符替换而非直接拼接，避免为 `$` 和 `(` 反复转义。
-String _inlinePattern() => r'\$\$(@)\$\$|\$(@)\$|\\\((@)\\\)'
-    .replaceAll('@', _mathBody);
+String _inlinePattern() =>
+    r'\$\$(@)\$\$|\$(@)\$|\\\((@)\\\)'.replaceAll('@', _mathBody);
 
 /// `$$...$$` / `\[...\]` 整行（可含首尾空白）。
 final _blockFence = RegExp(
@@ -108,7 +109,11 @@ class LatexBlockSyntax extends md.BlockSyntax {
       }
       collected.add(cur);
     }
-    if (!closed) return md.Element.text('p', [line, ...collected].join('\n'));
+    if (!closed) {
+      return md.Element('p', [
+        md.Element.text(kPendingLatexTag, [line, ...collected].join('\n')),
+      ]);
+    }
 
     final latex = collected.join('\n').trim();
     if (latex.isEmpty) return null;

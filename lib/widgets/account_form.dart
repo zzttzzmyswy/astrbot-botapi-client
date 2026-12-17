@@ -26,56 +26,66 @@ class AccountFormFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AutofillGroup(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextField(
-            controller: labelCtrl,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: '名称（可选）',
-              hintText: '如：家里的 AstrBot',
-              prefixIcon: Icon(Icons.badge_outlined, size: 20),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: serverCtrl,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: '服务器地址',
-              hintText: 'https://your-host',
-              prefixIcon: Icon(Icons.dns_outlined, size: 20),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: tokenCtrl,
-            obscureText: !revealed,
-            autocorrect: false,
-            enableSuggestions: false,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => onSubmit?.call(),
-            decoration: InputDecoration(
-              labelText: 'Token',
-              prefixIcon: const Icon(Icons.key_rounded, size: 20),
-              suffixIcon: IconButton(
-                tooltip: revealed ? '隐藏' : '显示',
-                icon: Icon(
-                    revealed
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined,
-                    size: 20),
-                onPressed: onToggleReveal,
+    final c = AppColors.of(context);
+    return Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: c.surface,
+          border: Border.all(color: c.border),
+          borderRadius: BorderRadius.circular(AppRadius.xl),
+          boxShadow: AppShadows.bubble(
+              Theme.of(context).brightness == Brightness.dark),
+        ),
+        child: AutofillGroup(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: labelCtrl,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: '名称（可选）',
+                  hintText: '如：家里的 AstrBot',
+                  prefixIcon: Icon(Icons.badge_outlined, size: 20),
+                ),
               ),
-            ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: serverCtrl,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: '服务器地址',
+                  hintText: 'https://your-host',
+                  prefixIcon: Icon(Icons.dns_outlined, size: 20),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: tokenCtrl,
+                obscureText: !revealed,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => onSubmit?.call(),
+                decoration: InputDecoration(
+                  labelText: 'Token',
+                  prefixIcon: const Icon(Icons.key_rounded, size: 20),
+                  suffixIcon: IconButton(
+                    tooltip: revealed ? '隐藏' : '显示',
+                    icon: Icon(
+                        revealed
+                            ? Icons.visibility_off_outlined
+                            : Icons.visibility_outlined,
+                        size: 20),
+                    onPressed: onToggleReveal,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-    );
+        ));
   }
 }
 
@@ -87,14 +97,20 @@ class FormErrorText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: 12, left: 4),
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: c.error.withValues(alpha: .08),
+          borderRadius: BorderRadius.circular(AppRadius.md)),
       child: Row(children: [
         Icon(Icons.error_outline_rounded, size: 16, color: c.error),
         const SizedBox(width: 6),
         Expanded(
-            child: Text(message,
-                style: TextStyle(color: c.error, fontSize: 13))),
+            child: Semantics(
+                liveRegion: true,
+                child: Text(message,
+                    style: TextStyle(color: c.error, fontSize: 13)))),
       ]),
     );
   }

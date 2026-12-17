@@ -23,11 +23,8 @@ class _FileBubbleState extends ConsumerState<FileBubble> {
   bool _downloading = false;
 
   void _retry() {
-    ref.read(chatProvider.notifier).retryMediaSend(
-        widget.m.createdAt,
-        widget.m.msgType,
-        widget.m.localPath,
-        widget.m.content);
+    ref.read(chatProvider.notifier).retryMediaSend(widget.m.createdAt,
+        widget.m.msgType, widget.m.localPath, widget.m.content);
   }
 
   Future<void> _open() async {
@@ -43,8 +40,7 @@ class _FileBubbleState extends ConsumerState<FileBubble> {
         // 本地无缓存 → 按 URL 下载
         final url = widget.m.attachmentId ?? '';
         if (url.isNotEmpty) {
-          final path =
-              await ref.read(chatProvider.notifier).downloadMedia(url);
+          final path = await ref.read(chatProvider.notifier).downloadMedia(url);
           if (path != null) {
             src = File(path);
           }
@@ -76,23 +72,19 @@ class _FileBubbleState extends ConsumerState<FileBubble> {
   Widget build(BuildContext context) {
     final fg = widget.fg;
     final name = widget.m.content ?? '文件';
-    final uploading =
-        widget.m.status == MessageStatus.uploading;
-    final errored =
-        widget.m.status == MessageStatus.error;
+    final uploading = widget.m.status == MessageStatus.uploading;
+    final errored = widget.m.status == MessageStatus.error;
     final prog = widget.m.uploadProgress ?? 0;
     final c = AppColors.of(context);
     final accent = c.primary;
-    final onBubble = widget.isMe ? Colors.white : accent;
-    final ext = name.contains('.')
-        ? name.split('.').last.toUpperCase()
-        : '';
+    final onBubble = widget.isMe ? c.bubbleMineText : accent;
+    final ext = name.contains('.') ? name.split('.').last.toUpperCase() : '';
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: uploading ? null : (errored ? _retry : _open),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 240),
+        constraints: const BoxConstraints(maxWidth: 270),
         child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -102,8 +94,8 @@ class _FileBubbleState extends ConsumerState<FileBubble> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 42,
-                      height: 42,
+                      width: 46,
+                      height: 46,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                           color: errored
@@ -118,8 +110,8 @@ class _FileBubbleState extends ConsumerState<FileBubble> {
                               child: CircularProgressIndicator(
                                   value: prog > 0 ? prog : null,
                                   strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                      onBubble)))
+                                  valueColor:
+                                      AlwaysStoppedAnimation<Color>(onBubble)))
                           : (_downloading
                               ? SizedBox(
                                   width: 16,
@@ -135,18 +127,19 @@ class _FileBubbleState extends ConsumerState<FileBubble> {
                                           : Icons.description_rounded,
                                       color: errored ? c.error : onBubble,
                                       size: 20)
-                                  : Text(ext,
-                                      style: TextStyle(
-                                          color: onBubble,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w800,
-                                          letterSpacing: 0.3)))),
+                                  : FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(ext,
+                                          style: TextStyle(
+                                              color: onBubble,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.3))))),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                         child: Column(
-                            crossAxisAlignment:
-                                CrossAxisAlignment.start,
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
                           Text(name,
@@ -162,29 +155,28 @@ class _FileBubbleState extends ConsumerState<FileBubble> {
                                   ? '上传中 ${(prog * 100).round()}%'
                                   : (errored
                                       ? '发送失败，点击重试'
-                                      : (_downloading
-                                          ? '下载中…'
-                                          : '点击打开 / 分享')),
+                                      : (_downloading ? '下载中…' : '点击打开 / 分享')),
                               style: TextStyle(
                                   color: errored
                                       ? c.error
-                                      : fg.withValues(alpha: 0.6),
+                                      : widget.isMe
+                                          ? fg
+                                          : c.textSecondary,
                                   fontSize: 12)),
                         ])),
-                    if (!uploading)
-                      Icon(Icons.chevron_right_rounded,
-                          color: fg.withValues(alpha: 0.4), size: 18),
+                    if (!uploading && !errored && !_downloading)
+                      Icon(Icons.ios_share_rounded,
+                          color: fg.withValues(alpha: 0.75), size: 18),
                   ]),
-              if (uploading) ...[
+              if (uploading || _downloading) ...[
                 const SizedBox(height: 6),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(2),
                   child: LinearProgressIndicator(
-                    value: prog > 0 ? prog : null,
-                    minHeight: 3,
+                    value: uploading && prog > 0 ? prog : null,
+                    minHeight: 4,
                     backgroundColor: fg.withValues(alpha: 0.2),
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(onBubble),
+                    valueColor: AlwaysStoppedAnimation<Color>(onBubble),
                   ),
                 ),
               ],

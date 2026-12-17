@@ -110,100 +110,107 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final c = AppColors.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('设置')),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-            16, 8, 16, 32 + MediaQuery.paddingOf(context).bottom),
-        children: [
-          _Section(title: '外观', children: [
-            Consumer(builder: (context, ref, _) {
-              final currentMode = ref.watch(themeModeProvider);
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [
-                      _IconTile(icon: Icons.palette_outlined, color: c.primary),
-                      const SizedBox(width: 14),
-                      Text('主题模式',
-                          style: TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w500,
-                              color: c.textPrimary)),
-                    ]),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: SegmentedButton<ThemeMode>(
-                        showSelectedIcon: false,
-                        segments: const [
-                          ButtonSegment(
-                              value: ThemeMode.system,
-                              label: Text('跟随系统')),
-                          ButtonSegment(
-                              value: ThemeMode.light,
-                              label: Text('白天')),
-                          ButtonSegment(
-                              value: ThemeMode.dark,
-                              label: Text('夜间')),
-                        ],
-                        selected: {currentMode},
-                        onSelectionChanged: (v) async {
-                          final mode = v.first;
-                          await _config.setThemeMode(mode);
-                          ref.read(themeModeProvider.notifier).state = mode;
-                        },
+      body: Center(
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                    18, 4, 18, 32 + MediaQuery.paddingOf(context).bottom),
+                children: [
+                  _Section(title: '外观', children: [
+                    Consumer(builder: (context, ref, _) {
+                      final currentMode = ref.watch(themeModeProvider);
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              _IconTile(
+                                  icon: Icons.palette_outlined,
+                                  color: c.primary),
+                              const SizedBox(width: 14),
+                              Text('主题模式',
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
+                                      color: c.textPrimary)),
+                            ]),
+                            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              child: SegmentedButton<ThemeMode>(
+                                showSelectedIcon: false,
+                                segments: const [
+                                  ButtonSegment(
+                                      value: ThemeMode.system,
+                                      label: Text('跟随系统',
+                                          textAlign: TextAlign.center)),
+                                  ButtonSegment(
+                                      value: ThemeMode.light,
+                                      label: Text('浅色')),
+                                  ButtonSegment(
+                                      value: ThemeMode.dark, label: Text('深色')),
+                                ],
+                                selected: {currentMode},
+                                onSelectionChanged: (v) async {
+                                  final mode = v.first;
+                                  await _config.setThemeMode(mode);
+                                  ref.read(themeModeProvider.notifier).state =
+                                      mode;
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
+                  ]),
+                  if (_oemGuide != null && _oemGuide!.needsGuide)
+                    _Section(title: '后台运行', children: [
+                      _Tile(
+                        icon: Icons.bolt_rounded,
+                        color: c.warning,
+                        title: '后台运行设置',
+                        subtitle: _oemGuide!.reason,
+                        onTap: _showOemGuide,
                       ),
+                    ]),
+                  _Section(title: '存储', children: [
+                    _Tile(
+                      icon: Icons.download_for_offline_outlined,
+                      color: c.tool,
+                      title: '下载管理',
+                      subtitle: '管理 AstrBot 发送的图片、文件、音频',
+                      onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => const DownloadManageScreen())),
                     ),
-                  ],
-                ),
-              );
-            }),
-          ]),
-          if (_oemGuide != null && _oemGuide!.needsGuide)
-            _Section(title: '后台运行', children: [
-              _Tile(
-                icon: Icons.bolt_rounded,
-                color: c.warning,
-                title: '后台运行设置',
-                subtitle: _oemGuide!.reason,
-                onTap: _showOemGuide,
-              ),
-            ]),
-          _Section(title: '存储', children: [
-            _Tile(
-              icon: Icons.download_for_offline_outlined,
-              color: const Color(0xFF16A37F),
-              title: '下载管理',
-              subtitle: '管理 AstrBot 发送的图片、文件、音频',
-              onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => const DownloadManageScreen())),
-            ),
-            _Tile(
-              icon: Icons.cleaning_services_outlined,
-              color: const Color(0xFFE58A12),
-              title: '清理缓存',
-              subtitle: '附件缓存与本地消息记录',
-              trailingText: _cacheSize,
-              onTap: _clearCache,
-            ),
-          ]),
-          _Section(title: '关于', children: [
-            _Tile(
-              icon: Icons.info_outline_rounded,
-              color: c.primary,
-              title: 'Bot助手',
-              subtitle: _currentVersion.isEmpty
-                  ? '检查更新'
-                  : '版本 v$_currentVersion · 点击检查更新',
-              onTap: () => showDialog<void>(
-                  context: context, builder: (_) => const _UpdateDialog()),
-            ),
-          ]),
-        ],
-      ),
+                    _Tile(
+                      icon: Icons.cleaning_services_outlined,
+                      color: c.warning,
+                      title: '清理缓存',
+                      subtitle: '附件缓存与本地消息记录',
+                      trailingText: _cacheSize,
+                      onTap: _clearCache,
+                    ),
+                  ]),
+                  _Section(title: '关于', children: [
+                    _Tile(
+                      icon: Icons.info_outline_rounded,
+                      color: c.primary,
+                      title: 'Bot助手',
+                      subtitle: _currentVersion.isEmpty
+                          ? '检查更新'
+                          : '版本 v$_currentVersion · 点击检查更新',
+                      onTap: () => showDialog<void>(
+                          context: context,
+                          builder: (_) => const _UpdateDialog()),
+                    ),
+                  ]),
+                ],
+              ))),
     );
   }
 }
@@ -220,12 +227,12 @@ class _Section extends StatelessWidget {
     final items = <Widget>[];
     for (var i = 0; i < children.length; i++) {
       if (i > 0) {
-        items.add(Divider(height: 1, indent: 62, color: c.divider));
+        items.add(Divider(height: 1, indent: 68, color: c.divider));
       }
       items.add(children[i]);
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 16),
+      padding: const EdgeInsets.only(top: 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -233,14 +240,14 @@ class _Section extends StatelessWidget {
             padding: const EdgeInsets.only(left: 6, bottom: 8),
             child: Text(title,
                 style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: c.textSecondary)),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: c.primary)),
           ),
           Material(
             color: c.surface,
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadius.lg),
+                borderRadius: BorderRadius.circular(AppRadius.xl),
                 side: BorderSide(color: c.border, width: 0.5)),
             clipBehavior: Clip.antiAlias,
             child: Column(children: items),
@@ -258,13 +265,13 @@ class _IconTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: 32,
-        height: 32,
+        width: 38,
+        height: 38,
         decoration: BoxDecoration(
           color: color.withValues(alpha: 0.13),
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Icon(icon, size: 18, color: color),
+        child: Icon(icon, size: 21, color: color),
       );
 }
 
@@ -290,7 +297,7 @@ class _Tile extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 13, 10, 13),
+        padding: const EdgeInsets.fromLTRB(16, 17, 12, 17),
         child: Row(children: [
           _IconTile(icon: icon, color: color),
           const SizedBox(width: 14),
@@ -301,7 +308,7 @@ class _Tile extends StatelessWidget {
               children: [
                 Text(title,
                     style: TextStyle(
-                        fontSize: 15.5,
+                        fontSize: 16,
                         fontWeight: FontWeight.w500,
                         color: c.textPrimary)),
                 if (subtitle != null) ...[
@@ -310,7 +317,7 @@ class _Tile extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 12.5, height: 1.35, color: c.textSecondary)),
+                          fontSize: 13, height: 1.35, color: c.textSecondary)),
                 ],
               ],
             ),
@@ -380,8 +387,7 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
     } catch (e) {
       if (mounted) {
         _check = UpdateCheck(
-            currentVersion: _check?.currentVersion ?? '',
-            error: '更新失败: $e');
+            currentVersion: _check?.currentVersion ?? '', error: '更新失败: $e');
         setState(() => _s = _S.error);
       }
     }
@@ -403,10 +409,10 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
         TextButton(onPressed: _doCheck, child: const Text('重试')),
       if (_s == _S.available) ...[
         TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('以后再说')),
+            onPressed: () => Navigator.pop(context), child: const Text('以后再说')),
         FilledButton(
-            onPressed: _downloadAndInstall, child: Text(ref.watch(updateApplierProvider).actionLabel)),
+            onPressed: _downloadAndInstall,
+            child: Text(ref.watch(updateApplierProvider).actionLabel)),
       ],
       if (_s == _S.latest || _s == _S.error)
         TextButton(
@@ -415,7 +421,8 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
     return AlertDialog(
       title: Text(title),
       content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320), child: _content(info)),
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: _content(info)),
       actions: actions,
     );
   }
@@ -443,9 +450,11 @@ class _UpdateDialogState extends ConsumerState<_UpdateDialog> {
               if (info!.sizeLabel.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: Text('大小:${info.sizeLabel}  当前:v${_check!.currentVersion}',
+                  child: Text(
+                      '大小:${info.sizeLabel}  当前:v${_check!.currentVersion}',
                       style: TextStyle(
-                          fontSize: 12, color: AppColors.of(context).textTertiary)),
+                          fontSize: 12,
+                          color: AppColors.of(context).textTertiary)),
                 ),
               Text(notes, style: const TextStyle(fontSize: 13, height: 1.4)),
             ]));

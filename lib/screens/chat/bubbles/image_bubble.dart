@@ -26,9 +26,7 @@ class UploadBadge extends StatelessWidget {
       const SizedBox(height: 4),
       Text('$pct%',
           style: const TextStyle(
-              color: Colors.white,
-              fontSize: 11,
-              fontWeight: FontWeight.w600)),
+              color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
     ]);
   }
 }
@@ -78,8 +76,7 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
       if (mounted) setState(() => _loading = false);
       return;
     }
-    final path =
-        await ref.read(chatProvider.notifier).downloadMedia(url);
+    final path = await ref.read(chatProvider.notifier).downloadMedia(url);
     if (!mounted || widget.m.attachmentId != url) return;
     if (path != null) {
       setState(() {
@@ -109,11 +106,10 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
   @override
   Widget build(BuildContext context) {
     final c = AppColors.of(context);
-    final w = (widget.bw * 0.72).clamp(140.0, 240.0);
-    final uploading =
-        widget.m.status == MessageStatus.uploading;
+    final w = (widget.bw * 0.80).clamp(160.0, 280.0);
+    final uploading = widget.m.status == MessageStatus.uploading;
     final prog = widget.m.uploadProgress ?? 0;
-    final radius = BorderRadius.circular(AppRadius.lg);
+    final radius = BorderRadius.circular(AppRadius.xl);
     if (_downloaded != null && widget.m.status != MessageStatus.error) {
       return GestureDetector(
         onTap: uploading ? null : _openFullScreen,
@@ -132,8 +128,19 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
                   child: Image.file(File(_downloaded!),
                       width: w,
                       fit: BoxFit.cover,
+                      frameBuilder: (_, child, frame, sync) =>
+                          frame == null && !sync
+                              ? _placeholder(
+                                  c,
+                                  w,
+                                  const Center(
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2)))
+                              : child,
                       errorBuilder: (_, __, ___) => _placeholder(
-                          c, w, Icon(Icons.broken_image_outlined,
+                          c,
+                          w,
+                          Icon(Icons.broken_image_outlined,
                               size: 36, color: c.textTertiary))),
                 ),
                 if (uploading)
@@ -147,21 +154,38 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
         ),
       );
     }
-    final errored =
-        widget.m.status == MessageStatus.error;
+    final errored = widget.m.status == MessageStatus.error;
     Widget inner;
     if (errored) {
       inner = GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => ref.read(chatProvider.notifier).retryMediaSend(
-              widget.m.createdAt, 'image', widget.m.localPath, widget.m.content),
-          child: Center(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.refresh_rounded, color: c.error, size: 28),
-            const SizedBox(height: 6),
-            Text('发送失败，点击重试',
-                style: TextStyle(color: c.error, fontSize: 12.5)),
-          ])));
+              widget.m.createdAt,
+              'image',
+              widget.m.localPath,
+              widget.m.content),
+          child: ClipRRect(
+            borderRadius: radius,
+            child: Stack(fit: StackFit.expand, children: [
+              if (_downloaded != null)
+                Image.file(File(_downloaded!),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+              ColoredBox(color: c.surface.withValues(alpha: 0.82)),
+              Center(
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Icon(Icons.refresh_rounded, color: c.error, size: 26),
+                        const SizedBox(height: 4),
+                        Text('发送失败，点击重试',
+                            style: TextStyle(
+                                color: c.error,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13)),
+                      ]))),
+            ]),
+          ));
     } else if (uploading) {
       inner = Center(
           child: DecoratedBox(
@@ -199,7 +223,7 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
         height: w * 0.66,
         decoration: BoxDecoration(
           color: c.surfaceMuted,
-          borderRadius: BorderRadius.circular(AppRadius.lg),
+          borderRadius: BorderRadius.circular(AppRadius.xl),
           border: Border.all(color: c.bubbleOtherBorder, width: 0.8),
         ),
         child: child,

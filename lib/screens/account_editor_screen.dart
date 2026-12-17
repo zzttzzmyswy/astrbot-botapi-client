@@ -20,7 +20,8 @@ class AccountEditorScreen extends ConsumerStatefulWidget {
     this.initialToken,
   });
   @override
-  ConsumerState<AccountEditorScreen> createState() => _AccountEditorScreenState();
+  ConsumerState<AccountEditorScreen> createState() =>
+      _AccountEditorScreenState();
 }
 
 class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
@@ -90,45 +91,59 @@ class _AccountEditorScreenState extends ConsumerState<AccountEditorScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(_isEdit ? '编辑账户' : '添加账户')),
       body: SafeArea(
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(_isEdit ? '修改连接信息后会自动重连' : '添加一个新的 BotAPI 连接',
-                  style: TextStyle(fontSize: 13.5, color: c.textSecondary)),
-              const SizedBox(height: 16),
-              AccountFormFields(
-                labelCtrl: _labelCtrl,
-                serverCtrl: _serverCtrl,
-                tokenCtrl: _tokenCtrl,
-                revealed: _revealed,
-                onToggleReveal: () => setState(() => _revealed = !_revealed),
-                onSubmit: _saving ? null : _save,
-              ),
-              if (tokenPreview != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8, left: 4),
-                  child: Text('当前：$tokenPreview',
-                      style: TextStyle(fontSize: 12, color: c.textTertiary),
-                      overflow: TextOverflow.ellipsis),
-                ),
-              if (_error != null) FormErrorText(_error!),
-              const SizedBox(height: 28),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: _saving
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
-                    : Text(_isEdit ? '保存' : '添加'),
-              ),
-            ],
-          ),
-        ),
+        child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(children: [
+                        Icon(Icons.link_rounded, color: c.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                            child: Text(
+                                _isEdit ? '保存后将自动重新连接' : '添加一个新的 BotAPI 连接',
+                                style: TextStyle(
+                                    fontSize: 14, color: c.textSecondary)))
+                      ]),
+                      const SizedBox(height: 16),
+                      AccountFormFields(
+                        labelCtrl: _labelCtrl,
+                        serverCtrl: _serverCtrl,
+                        tokenCtrl: _tokenCtrl,
+                        revealed: _revealed,
+                        onToggleReveal: () =>
+                            setState(() => _revealed = !_revealed),
+                        onSubmit: _saving ? null : _save,
+                      ),
+                      if (tokenPreview != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8, left: 4),
+                          child: Text('当前：$tokenPreview',
+                              style: TextStyle(
+                                  fontSize: 12, color: c.textTertiary),
+                              overflow: TextOverflow.ellipsis),
+                        ),
+                      if (_error != null) FormErrorText(_error!),
+                      const SizedBox(height: 28),
+                      FilledButton(
+                        onPressed: _saving ? null : _save,
+                        child: _saving
+                            ? SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: c.onPrimary))
+                            : Text(_isEdit ? '保存' : '添加'),
+                      ),
+                    ],
+                  ),
+                ))),
       ),
     );
   }

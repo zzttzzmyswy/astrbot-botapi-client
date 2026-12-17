@@ -43,7 +43,7 @@ class _AccountDrawerState extends ConsumerState<AccountDrawer> {
     return Drawer(
       backgroundColor: theme.bg,
       elevation: 0,
-      width: 316,
+      width: 328,
       child: SafeArea(
         child: accounts.isEmpty
             ? _AccountListView(
@@ -55,7 +55,9 @@ class _AccountDrawerState extends ConsumerState<AccountDrawer> {
                 onNeedRebuild: () => setState(() {}),
               )
             : _TwoLevelView(
-                theme: theme, view: _view, onNeedRebuild: () => setState(() {})),
+                theme: theme,
+                view: _view,
+                onNeedRebuild: () => setState(() {})),
       ),
     );
   }
@@ -95,12 +97,10 @@ class _TwoLevelView extends ConsumerWidget {
           Navigator.of(context).pop(); // 关抽屉
           ref.read(chatProvider.notifier).selectSession(sid);
         },
-        onCreate: (name) =>
-            ref.read(chatProvider.notifier).createSession(name),
+        onCreate: (name) => ref.read(chatProvider.notifier).createSession(name),
         onRename: (sid, name) =>
             ref.read(chatProvider.notifier).renameSession(sid, name),
-        onDelete: (sid) =>
-            ref.read(chatProvider.notifier).deleteSession(sid),
+        onDelete: (sid) => ref.read(chatProvider.notifier).deleteSession(sid),
       );
     }
 
@@ -122,8 +122,8 @@ Account _accountOf(ChatState state, String current) {
   return state.accounts.isNotEmpty ? state.accounts.first : _emptyAccount;
 }
 
-const Account _emptyAccount = Account(
-    id: '?', serverUrl: '', token: '', createdAt: 0, lastUsedAt: 0);
+const Account _emptyAccount =
+    Account(id: '?', serverUrl: '', token: '', createdAt: 0, lastUsedAt: 0);
 
 class _AccountListView extends ConsumerWidget {
   final _Theme theme;
@@ -145,7 +145,7 @@ class _AccountListView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
+        padding: const EdgeInsets.fromLTRB(20, 22, 16, 18),
         child: Row(children: [
           Container(
             width: 36,
@@ -158,11 +158,12 @@ class _AccountListView extends ConsumerWidget {
                   colors: AppColors.forDark(theme.isDark).bubbleMineGradient),
               borderRadius: BorderRadius.circular(11),
             ),
-            child: const Icon(Icons.smart_toy_rounded,
+            child: const Icon(Icons.auto_awesome_rounded,
                 color: Colors.white, size: 20),
           ),
           const SizedBox(width: 12),
-          Column(
+          Expanded(
+              child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -174,8 +175,7 @@ class _AccountListView extends ConsumerWidget {
               Text('${accounts.length} 个 BotAPI 连接',
                   style: TextStyle(fontSize: 12, color: theme.sub)),
             ],
-          ),
-          const Spacer(),
+          )),
           _NewButton(
               accent: theme.accent,
               isDark: theme.isDark,
@@ -242,8 +242,8 @@ class _AccountListView extends ConsumerWidget {
   }
 
   void _onNew(BuildContext context, WidgetRef ref) async {
-    final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => const AccountEditorScreen()));
+    final ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => const AccountEditorScreen()));
     if (ok == true && context.mounted) Navigator.of(context).pop();
   }
 
@@ -263,9 +263,7 @@ class _AccountListView extends ConsumerWidget {
           TextButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                ref
-                    .read(chatProvider.notifier)
-                    .renameAccount(a.id, ctrl.text);
+                ref.read(chatProvider.notifier).renameAccount(a.id, ctrl.text);
               },
               child: const Text('保存')),
         ],
@@ -295,8 +293,8 @@ class _AccountListView extends ConsumerWidget {
               child: const Text('取消')),
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除',
-                  style: TextStyle(color: Color(0xFFE5484D)))),
+              child: Text('删除',
+                  style: TextStyle(color: AppColors.of(context).error))),
         ],
       ),
     ).then((confirmed) async {
@@ -357,8 +355,8 @@ class _SessionPanel extends ConsumerWidget {
               onTap: onBack,
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: Icon(Icons.arrow_back_rounded,
-                    size: 22, color: theme.fg),
+                child:
+                    Icon(Icons.arrow_back_rounded, size: 22, color: theme.fg),
               ),
             ),
           ),
@@ -375,8 +373,7 @@ class _SessionPanel extends ConsumerWidget {
                         fontSize: 18,
                         fontWeight: FontWeight.w700,
                         color: theme.fg)),
-                Text('会话',
-                    style: TextStyle(fontSize: 12, color: theme.sub)),
+                Text('会话', style: TextStyle(fontSize: 12, color: theme.sub)),
               ],
             ),
           ),
@@ -439,8 +436,8 @@ class _SessionPanel extends ConsumerWidget {
     ]);
   }
 
-  Future<void> _promptNewSession(
-      BuildContext context, WidgetRef ref, ValueChanged<String> onCreate) async {
+  Future<void> _promptNewSession(BuildContext context, WidgetRef ref,
+      ValueChanged<String> onCreate) async {
     final ctrl = TextEditingController();
     final name = await showDialog<String>(
       context: context,
@@ -464,8 +461,8 @@ class _SessionPanel extends ConsumerWidget {
     }
   }
 
-  Future<void> _promptRename(BuildContext context, WidgetRef ref,
-      ChatSession s, void Function(String sid, String name) onRename) async {
+  Future<void> _promptRename(BuildContext context, WidgetRef ref, ChatSession s,
+      void Function(String sid, String name) onRename) async {
     final ctrl = TextEditingController(text: s.name);
     final name = await showDialog<String>(
       context: context,
@@ -502,8 +499,8 @@ class _SessionPanel extends ConsumerWidget {
               child: const Text('取消')),
           TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('删除',
-                  style: TextStyle(color: Color(0xFFE5484D)))),
+              child: Text('删除',
+                  style: TextStyle(color: AppColors.of(context).error))),
         ],
       ),
     );
@@ -547,7 +544,7 @@ class _NewButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 14, 8),
+            padding: const EdgeInsets.fromLTRB(12, 11, 16, 11),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.add_rounded, color: accent, size: 18),
               const SizedBox(width: 4),
@@ -585,13 +582,17 @@ class _AccountTile extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    final initial =
-        name.isNotEmpty ? name.characters.first.toUpperCase() : '?';
+    final initial = name.isNotEmpty ? name.characters.first.toUpperCase() : '?';
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
       child: Material(
         color: isCurrent ? cardActive : card,
-        borderRadius: BorderRadius.circular(16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: isCurrent
+              ? BorderSide(color: accent.withValues(alpha: .22))
+              : BorderSide.none,
+        ),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
@@ -625,9 +626,8 @@ class _AccountTile extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                               fontSize: 15,
-                              fontWeight: isCurrent
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
+                              fontWeight:
+                                  isCurrent ? FontWeight.w700 : FontWeight.w500,
                               color: isCurrent ? accent : fg)),
                       const SizedBox(height: 3),
                       Text(subtitle,
@@ -644,10 +644,11 @@ class _AccountTile extends StatelessWidget {
                     const PopupMenuItem(value: 'rename', child: Text('重命名')),
                     const PopupMenuItem(value: 'edit', child: Text('编辑凭据')),
                     if (onDelete != null)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                           value: 'delete',
                           child: Text('删除',
-                              style: TextStyle(color: Color(0xFFE5484D)))),
+                              style: TextStyle(
+                                  color: AppColors.of(context).error))),
                   ],
                   onSelected: (v) {
                     if (v == 'rename') onRename();
@@ -686,10 +687,15 @@ class _SessionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
       child: Material(
         color: isCurrent ? cardActive : card,
-        borderRadius: BorderRadius.circular(16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+          side: isCurrent
+              ? BorderSide(color: accent.withValues(alpha: .22))
+              : BorderSide.none,
+        ),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onTap,
@@ -707,9 +713,7 @@ class _SessionTile extends StatelessWidget {
                             : AppColors.forDark(isDark).surfaceMuted,
                         borderRadius: BorderRadius.circular(12)),
                     child: Icon(
-                        isCurrent
-                            ? Icons.chat_bubble_rounded
-                            : Icons.chat_bubble_outline_rounded,
+                        isCurrent ? Icons.chat_rounded : Icons.chat_outlined,
                         color: isCurrent ? accent : sub,
                         size: 18)),
                 const SizedBox(width: 12),
@@ -752,10 +756,11 @@ class _SessionTile extends StatelessWidget {
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'rename', child: Text('重命名')),
                     if (onDelete != null)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                           value: 'delete',
                           child: Text('删除',
-                              style: TextStyle(color: Color(0xFFE5484D)))),
+                              style: TextStyle(
+                                  color: AppColors.of(context).error))),
                   ],
                   onSelected: (v) {
                     if (v == 'rename') onRename();
@@ -782,7 +787,7 @@ class _ErrorHint extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.error_outline, size: 36, color: sub.withValues(alpha: 0.7)),
+              Icon(Icons.error_outline, size: 36, color: sub),
               const SizedBox(height: 10),
               Text(message, style: TextStyle(color: sub, fontSize: 13)),
             ],
@@ -801,14 +806,11 @@ class _EmptySessions extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.forum_outlined,
-                  size: 44, color: sub.withValues(alpha: 0.6)),
+              Icon(Icons.forum_outlined, size: 48, color: sub),
               const SizedBox(height: 12),
               Text('暂无会话', style: TextStyle(color: sub, fontSize: 14)),
               const SizedBox(height: 4),
-              Text('点击右上角「新建会话」',
-                  style: TextStyle(
-                      color: sub.withValues(alpha: 0.7), fontSize: 12)),
+              Text('点击右上角「新建会话」', style: TextStyle(color: sub, fontSize: 12)),
             ],
           ),
         ),
@@ -825,13 +827,11 @@ class _Empty extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.smart_toy_outlined,
-                  size: 44, color: sub.withValues(alpha: 0.6)),
+              Icon(Icons.smart_toy_outlined, size: 48, color: sub),
               const SizedBox(height: 12),
               Text('暂无账户', style: TextStyle(color: sub, fontSize: 14)),
               const SizedBox(height: 4),
-              Text('点击右上角「添加」',
-                  style: TextStyle(color: sub.withValues(alpha: 0.7), fontSize: 12)),
+              Text('点击右上角「添加」', style: TextStyle(color: sub, fontSize: 12)),
             ],
           ),
         ),

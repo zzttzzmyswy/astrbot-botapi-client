@@ -13,7 +13,8 @@ class AttachmentPanel extends ConsumerStatefulWidget {
   final void Function(File file)? onPickImage;
   final void Function(File file, String filename, String mime)? onPickFile;
 
-  const AttachmentPanel({super.key, this.onClose, this.onPickImage, this.onPickFile});
+  const AttachmentPanel(
+      {super.key, this.onClose, this.onPickImage, this.onPickFile});
 
   @override
   ConsumerState<AttachmentPanel> createState() => _AttachmentPanelState();
@@ -30,12 +31,15 @@ class _AttachmentPanelState extends ConsumerState<AttachmentPanel> {
     final labelColor = c.textSecondary;
 
     return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.xl),
         color: bg,
-        border: Border(top: BorderSide(color: c.divider, width: 0.5)),
+        border: Border.all(color: c.border),
       ),
       child: SafeArea(
         top: false,
+        bottom: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -45,25 +49,25 @@ class _AttachmentPanelState extends ConsumerState<AttachmentPanel> {
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   _Option(
-                    icon: Icons.camera_alt_rounded,
+                    icon: Icons.photo_camera_outlined,
                     label: '拍照',
-                    tint: const Color(0xFF6D5DF0),
+                    tint: c.primary,
                     labelColor: labelColor,
                     isDark: isDark,
                     onTap: () => _capture(ImageSource.camera),
                   ),
                   _Option(
-                    icon: Icons.photo_library_rounded,
+                    icon: Icons.photo_library_outlined,
                     label: '相册',
-                    tint: const Color(0xFF16A37F),
+                    tint: c.tool,
                     labelColor: labelColor,
                     isDark: isDark,
                     onTap: () => _capture(ImageSource.gallery),
                   ),
                   _Option(
-                    icon: Icons.insert_drive_file_rounded,
+                    icon: Icons.description_outlined,
                     label: '文件',
-                    tint: const Color(0xFFE58A12),
+                    tint: c.warning,
                     labelColor: labelColor,
                     isDark: isDark,
                     onTap: () => _pickFile(),
@@ -86,7 +90,8 @@ class _AttachmentPanelState extends ConsumerState<AttachmentPanel> {
           return;
         }
       }
-      final XFile? xfile = await _picker.pickImage(source: source, imageQuality: 85);
+      final XFile? xfile =
+          await _picker.pickImage(source: source, imageQuality: 85);
       if (xfile == null) return;
       widget.onClose?.call();
       widget.onPickImage?.call(File(xfile.path));
@@ -111,8 +116,7 @@ class _AttachmentPanelState extends ConsumerState<AttachmentPanel> {
   }
 
   void _showError(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg)));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 }
 
@@ -145,7 +149,8 @@ class _Option extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 58, height: 58,
+              width: 52,
+              height: 52,
               decoration: BoxDecoration(
                 color: tint.withValues(alpha: isDark ? 0.20 : 0.11),
                 borderRadius: BorderRadius.circular(18),
@@ -153,7 +158,12 @@ class _Option extends StatelessWidget {
               child: Icon(icon, color: tint, size: 26),
             ),
             const SizedBox(height: 8),
-            Text(label, style: TextStyle(color: labelColor, fontSize: 12, fontWeight: FontWeight.w500), textAlign: TextAlign.center),
+            Text(label,
+                style: TextStyle(
+                    color: labelColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500),
+                textAlign: TextAlign.center),
           ],
         ),
       ),

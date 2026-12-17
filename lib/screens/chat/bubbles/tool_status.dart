@@ -12,30 +12,22 @@ class ToolStatus extends StatelessWidget {
     // 服务端文案常带「🔨」前缀，图标已表达语义，去掉避免重复。
     final label = text.replaceFirst(RegExp(r'^\s*🔨\s*'), '');
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.md, 0, AppSpacing.xl3, 8),
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.xl3, 8),
       child: Align(
         alignment: Alignment.centerLeft,
         child: Container(
-          padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
+          padding: const EdgeInsets.fromLTRB(12, 8, 14, 8),
           decoration: BoxDecoration(
             color: c.tool.withValues(alpha: 0.08),
-            borderRadius: BorderRadius.circular(AppRadius.md),
-            border: Border.all(color: c.tool.withValues(alpha: 0.18), width: 0.8),
+            borderRadius: BorderRadius.circular(AppRadius.xl),
+            border:
+                Border.all(color: c.tool.withValues(alpha: 0.18), width: 0.8),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Container(
-                width: 20,
-                height: 20,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: c.tool.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Icon(Icons.build_rounded, size: 12, color: c.tool),
-              ),
+              Icon(Icons.extension_outlined, size: 18, color: c.tool),
               const SizedBox(width: 8),
               Flexible(
                 child: Padding(
@@ -43,9 +35,9 @@ class ToolStatus extends StatelessWidget {
                   child: Text(label,
                       style: TextStyle(
                           color: c.tool,
-                          fontSize: 12.5,
+                          fontSize: 13,
                           height: 1.4,
-                          fontFamily: 'monospace')),
+                          fontWeight: FontWeight.w500)),
                 ),
               ),
             ],

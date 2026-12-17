@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:record/record.dart';
 import '../design/tokens.dart';
+import '../design/orbit_mark.dart';
 import '../providers/audio_provider.dart';
 import '../providers/chat_provider.dart';
 import '../services/audio_playback_service.dart';
@@ -58,6 +59,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _focusNode.requestFocus();
   }
 
+  static const double _maxChatWidth = 840;
   double _w = 360;
   int _lastLen = 0;
   ConnState _lastConn = ConnState.disconnected;
@@ -143,8 +145,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _streamingThinkingActive = s.streamingThinking != null;
     }
     ref.listen(chatProvider, (_, n) {
-      final streamingToggled =
-          (n.streamingText != null) != _streamingActive;
+      final streamingToggled = (n.streamingText != null) != _streamingActive;
       final thinkingToggled =
           (n.streamingThinking != null) != _streamingThinkingActive;
       final needsRebuild = n.messages.length != _lastLen ||
@@ -152,6 +153,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           n.errorMessage != _state.errorMessage ||
           n.autoPlayVoice != _state.autoPlayVoice ||
           n.currentAccountName != _state.currentAccountName ||
+          n.currentSessionId != _state.currentSessionId ||
+          !identical(n.sessions, _state.sessions) ||
           streamingToggled ||
           thinkingToggled ||
           !identical(n.messages, _lastMessages);
@@ -189,17 +192,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (isFirst) {
           _settleToBottom();
         } else {
-          WidgetsBinding.instance.addPostFrameCallback(
-              (_) => _scrollToEnd(jump: grew));
+          WidgetsBinding.instance
+              .addPostFrameCallback((_) => _scrollToEnd(jump: grew));
         }
       }
     });
 
     final w = MediaQuery.of(context).size.width;
-    _w = w;
+    _w = w.clamp(0, _maxChatWidth);
     final isDark = _isDark;
     final conn = _state.connectionState == ConnState.connected;
     final n = _itemCount();
+    final slashMatches = _slashMatches;
     final noAccount = _state.currentAccountId == kNoAccount;
 
     return Scaffold(
@@ -211,7 +215,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         isDark: isDark,
         error: _state.errorMessage,
         accountName: _state.currentAccountName,
-        sessionName: _state.currentSessionName,
+        sessionName: noAccount ? 'Bot 助手' : _state.currentSessionName,
         streaming: _state.streamingText?.isNotEmpty == true,
         reconnecting: _state.connectionState == ConnState.reconnecting,
         autoPlay: _state.autoPlayVoice,
@@ -219,124 +223,134 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             .read(chatProvider.notifier)
             .setAutoPlayVoice(!_state.autoPlayVoice),
       ),
-      body: Column(children: [
-        AnimatedSize(
-          duration: AppMotion.normal,
-          curve: AppMotion.curve,
-          child: (_state.connectionState == ConnState.disconnected &&
-                  _state.errorMessage != null &&
-                  !noAccount)
-              ? _ConnBanner(
+      body: Center(
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _maxChatWidth),
+              child: Column(children: [
+                AnimatedSize(
+                  duration: AppMotion.normal,
+                  curve: AppMotion.curve,
+                  child: (_state.connectionState == ConnState.disconnected &&
+                          _state.errorMessage != null &&
+                          !noAccount)
+                      ? _ConnBanner(
+                          isDark: isDark,
+                          message: _state.errorMessage!,
+                          onRetry: () =>
+                              ref.read(chatProvider.notifier).connect())
+                      : const SizedBox(width: double.infinity),
+                ),
+                Expanded(
+                    child: noAccount
+                        ? _NoAccount(isDark: isDark, onAdd: _addAccount)
+                        : n == 0
+                            ? _EmptyChat(
+                                isDark: isDark,
+                                accountName: _state.currentAccountName,
+                                sessionName: _state.currentSessionName,
+                                commands: slashMatches.isEmpty
+                                    ? _slashCommands
+                                    : const [],
+                                onPick: _pickSlashCommand)
+                            : Stack(children: [
+                                NotificationListener<ScrollMetricsNotification>(
+                                  onNotification: (_) {
+                                    if (_pinBottomOnResize &&
+                                        _scrollCtrl.hasClients) {
+                                      final pos = _scrollCtrl.position;
+                                      if (pos.maxScrollExtent > 0) {
+                                        _scrollCtrl.jumpTo(pos.maxScrollExtent);
+                                      }
+                                    }
+                                    return false;
+                                  },
+                                  child: NotificationListener<
+                                      ScrollEndNotification>(
+                                    onNotification: (_) {
+                                      _maybeLoadMore();
+                                      return false;
+                                    },
+                                    child: CustomScrollView(
+                                      controller: _scrollCtrl,
+                                      physics: const BouncingScrollPhysics(),
+                                      slivers: [
+                                        if (_loadingMore)
+                                          const SliverToBoxAdapter(
+                                              child: SizedBox(
+                                                  height: 36,
+                                                  child: Center(
+                                                      child: SizedBox(
+                                                          width: 20,
+                                                          height: 20,
+                                                          child:
+                                                              CircularProgressIndicator(
+                                                                  strokeWidth:
+                                                                      2))))),
+                                        const SliverPadding(
+                                            padding: EdgeInsets.only(top: 12)),
+                                        SliverList(
+                                          delegate: SliverChildBuilderDelegate(
+                                            (ctx, i) => RepaintBoundary(
+                                                child: _item(i)),
+                                            childCount: n,
+                                          ),
+                                        ),
+                                        SliverPadding(
+                                            padding: EdgeInsets.only(
+                                                bottom: 16 + _bottomPad)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (!_atBottom && n > 0)
+                                  Positioned(
+                                      right: 14,
+                                      bottom: 12,
+                                      child: _FAB(
+                                          isDark: isDark,
+                                          onTap: _jumpToBottom)),
+                                if (n > 0 &&
+                                    (_scrollBarVisible || _draggingThumb))
+                                  ScrollThumbOverlay(
+                                    fraction: _scrollFraction,
+                                    isDark: isDark,
+                                    dateLabel: _dateAtFraction(),
+                                    showDate: _draggingThumb,
+                                    onDrag: _onThumbDrag,
+                                    onDragEnd: _onThumbDragEnd,
+                                  ),
+                              ])),
+                if (_recording)
+                  VoiceOverlay(
+                      amplitude: _recAmplitude,
+                      isCancel: _recCancel,
+                      isDark: isDark),
+                AnimatedSize(
+                    duration: const Duration(milliseconds: 200),
+                    curve: Curves.easeInOut,
+                    child: _showAttach
+                        ? AttachmentPanel(
+                            onClose: () => setState(() => _showAttach = false),
+                            onPickImage: _sendImage,
+                            onPickFile: _sendFile,
+                          )
+                        : const SizedBox.shrink()),
+                ChatInputBar(
+                  send: _send,
+                  controller: _inputCtrl,
+                  focusNode: _focusNode,
                   isDark: isDark,
-                  message: _state.errorMessage!,
-                  onRetry: () => ref.read(chatProvider.notifier).connect())
-              : const SizedBox(width: double.infinity),
-        ),
-        Expanded(
-            child: noAccount
-                ? _NoAccount(isDark: isDark, onAdd: _addAccount)
-                : n == 0
-                ? _EmptyChat(
-                    isDark: isDark,
-                    accountName: _state.currentAccountName,
-                    sessionName: _state.currentSessionName,
-                    commands: _slashCommands,
-                    onPick: _pickSlashCommand)
-                : Stack(children: [
-                    NotificationListener<ScrollMetricsNotification>(
-                      onNotification: (_) {
-                        if (_pinBottomOnResize && _scrollCtrl.hasClients) {
-                          final pos = _scrollCtrl.position;
-                          if (pos.maxScrollExtent > 0) {
-                            _scrollCtrl.jumpTo(pos.maxScrollExtent);
-                          }
-                        }
-                        return false;
-                      },
-                      child: NotificationListener<ScrollEndNotification>(
-                        onNotification: (_) {
-                          _maybeLoadMore();
-                          return false;
-                        },
-                        child: CustomScrollView(
-                          controller: _scrollCtrl,
-                          physics: const BouncingScrollPhysics(),
-                          slivers: [
-                            if (_loadingMore)
-                              const SliverToBoxAdapter(
-                                  child: SizedBox(
-                                      height: 36,
-                                      child: Center(
-                                          child: SizedBox(
-                                              width: 20,
-                                              height: 20,
-                                              child:
-                                                  CircularProgressIndicator(
-                                                      strokeWidth: 2))))),
-                            const SliverPadding(
-                                padding: EdgeInsets.only(top: 12)),
-                            SliverList(
-                              delegate: SliverChildBuilderDelegate(
-                                (ctx, i) =>
-                                    RepaintBoundary(child: _item(i)),
-                                childCount: n,
-                              ),
-                            ),
-                            SliverPadding(
-                                padding: EdgeInsets.only(
-                                    bottom: 16 + _bottomPad)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    if (!_atBottom && n > 0)
-                      Positioned(
-                          right: 14,
-                          bottom: 12,
-                          child: _FAB(
-                              isDark: isDark,
-                              onTap: _jumpToBottom)),
-                    if (n > 0 && (_scrollBarVisible || _draggingThumb))
-                      ScrollThumbOverlay(
-                        fraction: _scrollFraction,
-                        isDark: isDark,
-                        dateLabel: _dateAtFraction(),
-                        showDate: _draggingThumb,
-                        onDrag: _onThumbDrag,
-                        onDragEnd: _onThumbDragEnd,
-                      ),
-                  ])),
-        if (_recording)
-          VoiceOverlay(
-              amplitude: _recAmplitude,
-              isCancel: _recCancel,
-              isDark: isDark),
-        AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeInOut,
-            child: _showAttach
-                ? AttachmentPanel(
-                    onClose: () => setState(() => _showAttach = false),
-                    onPickImage: _sendImage,
-                    onPickFile: _sendFile,
-                  )
-                : const SizedBox.shrink()),
-        ChatInputBar(
-          send: _send,
-          controller: _inputCtrl,
-          focusNode: _focusNode,
-          isDark: isDark,
-          hasText: _inputCtrl.text.trim().isNotEmpty,
-          attachOpen: _showAttach,
-          showAttachment: _toggleAttach,
-          slashMatches: _slashMatches,
-          onPickSlash: _pickSlashCommand,
-          onVoiceStart: _startVoice,
-          onVoiceMove: _voiceMove,
-          onVoiceEnd: _endVoice,
-          onVoiceCancel: _cancelVoiceGesture,
-        ),
-      ]),
+                  hasText: _inputCtrl.text.trim().isNotEmpty,
+                  attachOpen: _showAttach,
+                  showAttachment: _toggleAttach,
+                  slashMatches: slashMatches,
+                  onPickSlash: _pickSlashCommand,
+                  onVoiceStart: _startVoice,
+                  onVoiceMove: _voiceMove,
+                  onVoiceEnd: _endVoice,
+                  onVoiceCancel: _cancelVoiceGesture,
+                ),
+              ]))),
     );
   }
 
@@ -348,16 +362,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _scrollCtrl.jumpTo(pos.maxScrollExtent);
     } else {
       _scrollCtrl.animateTo(pos.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut);
+          duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
   }
 
   void _jumpToBottom() => _settleToBottom();
 
   void _settleToBottom() {
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _settleStep(0));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _settleStep(0));
   }
 
   void _settleStep(int n) {
@@ -419,9 +431,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   String? _dateAtFraction() {
     final msgs = _state.messages;
     if (msgs.isEmpty) return null;
-    final idx = (_scrollFraction * (msgs.length - 1))
-        .round()
-        .clamp(0, msgs.length - 1);
+    final idx =
+        (_scrollFraction * (msgs.length - 1)).round().clamp(0, msgs.length - 1);
     return _dateLabel(msgs[idx].createdAt);
   }
 
@@ -444,7 +455,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
-  int _itemCount() => _state.messages.length +
+  int _itemCount() =>
+      _state.messages.length +
       ((_state.streamingThinking?.isNotEmpty == true) ? 1 : 0) +
       ((_state.streamingText?.isNotEmpty == true) ? 1 : 0);
 
@@ -470,7 +482,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             : (!m.isFromMe && hasStreamText && !hasStreamThinking);
         row = MessageBubble(
           m: m,
-          maxWidth: _w - 2 * AppSpacing.md - 20,
+          maxWidth: _w - 2 * AppSpacing.lg - 8,
           isDark: _isDark,
           groupedWithPrev: prevGrouped,
           groupedWithNext: nextGrouped,
@@ -489,31 +501,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     int j = i - msgs.length;
     if (j == 0 && hasStreamThinking) {
       return Consumer(builder: (ctx, ref, _) {
-        final s = ref.watch(chatProvider.select((s) => (
-              s.streamingThinking ?? '',
-              s.streamingText?.isNotEmpty == true
-            )));
+        final s = ref.watch(chatProvider.select((s) =>
+            (s.streamingThinking ?? '', s.streamingText?.isNotEmpty == true)));
         // 正文已开始输出 → 思考阶段结束，停止「正在思考」动画。
         return ThinkingBlock(text: s.$1, isDark: _isDark, streaming: !s.$2);
       });
     }
     return Consumer(builder: (ctx, ref, _) {
-      final st =
-          ref.watch(chatProvider.select((s) => s.streamingText)) ?? '';
+      final st = ref.watch(chatProvider.select((s) => s.streamingText)) ?? '';
       return StreamingBubble(
-          text: st, bw: _w - 2 * AppSpacing.md - 20, isDark: _isDark);
+          text: st, bw: _w - 2 * AppSpacing.lg - 8, isDark: _isDark);
     });
   }
 
   static DateTime _dayKey(int ms) {
-    final d =
-        DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal();
+    final d = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal();
     return DateTime(d.year, d.month, d.day);
   }
 
   static String _dateLabel(int ms) {
-    final d =
-        DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal();
+    final d = DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toLocal();
     final today = DateTime.now();
     final day = DateTime(d.year, d.month, d.day);
     final now = DateTime(today.year, today.month, today.day);
@@ -565,8 +572,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         .amplitudeStream(const Duration(milliseconds: 100))
         .listen((amp) {
       if (mounted) {
-        setState(() => _recAmplitude =
-            ((amp.current + 60) / 60).clamp(0.0, 1.0));
+        setState(
+            () => _recAmplitude = ((amp.current + 60) / 60).clamp(0.0, 1.0));
       }
     });
   }
@@ -614,8 +621,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final key =
         notifier.createPendingMedia(msgType: 'voice', localPath: file.path);
     // m4a → audio/mp4，服务端按 audio/* 前缀映射为 Record 语音消息
-    final r = await notifier.uploadMedia(file, mimeForMediaSend(file.path, 'voice'),
-        onProgress: (s, t) {
+    final r = await notifier.uploadMedia(
+        file, mimeForMediaSend(file.path, 'voice'), onProgress: (s, t) {
       notifier.updateUploadProgress(key, t > 0 ? s / t : 0);
     });
     if (r.fileId != null && mounted) {
@@ -627,8 +634,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   void _addAccount() {
-    Navigator.of(context).push(
-        MaterialPageRoute(builder: (_) => const AccountEditorScreen()));
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => const AccountEditorScreen()));
   }
 
   void _toast(String msg) {
@@ -639,8 +646,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final notifier = ref.read(chatProvider.notifier);
     final key =
         notifier.createPendingMedia(msgType: 'image', localPath: file.path);
-    final r = await notifier.uploadMedia(file, 'image/jpeg',
-        onProgress: (s, t) {
+    final r =
+        await notifier.uploadMedia(file, 'image/jpeg', onProgress: (s, t) {
       notifier.updateUploadProgress(key, t > 0 ? s / t : 0);
     });
     if (r.fileId != null && mounted) {
@@ -655,8 +662,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final notifier = ref.read(chatProvider.notifier);
     final key = notifier.createPendingMedia(
         msgType: 'file', localPath: file.path, content: filename);
-    final r = await notifier.uploadMedia(file, mime,
-        onProgress: (s, t) {
+    final r = await notifier.uploadMedia(file, mime, onProgress: (s, t) {
       notifier.updateUploadProgress(key, t > 0 ? s / t : 0);
     });
     if (r.fileId != null && mounted) {
@@ -697,13 +703,16 @@ class _FAB extends StatelessWidget {
         color: c.surface,
         shape: CircleBorder(side: BorderSide(color: c.border, width: 0.5)),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-              width: 42,
-              height: 42,
-              child: Icon(Icons.keyboard_arrow_down_rounded,
-                  color: c.primary, size: 26)),
+        child: Semantics(
+          label: '回到底部',
+          button: true,
+          child: InkWell(
+              onTap: onTap,
+              child: SizedBox(
+                  width: 48,
+                  height: 48,
+                  child: Icon(Icons.keyboard_arrow_down_rounded,
+                      color: c.primary, size: 26))),
         ),
       ),
     );
@@ -730,26 +739,14 @@ class _EmptyChat extends StatelessWidget {
     final c = AppColors.forDark(isDark);
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: c.bubbleMineGradient),
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: AppShadows.mine(c.bubbleMineGradient[1]),
-            ),
-            child: const Icon(Icons.smart_toy_rounded,
-                color: Colors.white, size: 36),
-          ),
+          const OrbitMark(),
           const SizedBox(height: 20),
           Text('有什么可以帮你？',
+              textAlign: TextAlign.center,
               style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 23,
                   fontWeight: FontWeight.w700,
                   color: c.textPrimary)),
           const SizedBox(height: 6),
@@ -757,39 +754,48 @@ class _EmptyChat extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: c.textSecondary)),
           const SizedBox(height: 24),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            children: [
-              for (final cmd in commands)
-                Material(
+          for (final cmd in commands)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: Material(
                   color: c.surface,
-                  shape: StadiumBorder(
-                      side: BorderSide(color: c.border, width: 0.8)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    side: BorderSide(color: c.border),
+                  ),
+                  clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    customBorder: const StadiumBorder(),
                     onTap: () => onPick(cmd.cmd),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 9),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(cmd.cmd,
-                            style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                fontFamily: 'monospace',
-                                color: c.primary)),
-                        const SizedBox(width: 6),
-                        Text(cmd.desc,
-                            style: TextStyle(
-                                fontSize: 12.5, color: c.textSecondary)),
+                      padding: const EdgeInsets.all(14),
+                      child: Row(children: [
+                        Icon(cmd.icon, size: 22, color: c.primary),
+                        const SizedBox(width: 14),
+                        Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              Text(cmd.cmd,
+                                  style: TextStyle(
+                                      color: c.textPrimary,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      fontFamily: 'monospace')),
+                              const SizedBox(height: 2),
+                              Text(cmd.desc,
+                                  style: TextStyle(
+                                      color: c.textSecondary, fontSize: 13)),
+                            ])),
+                        Icon(Icons.north_west_rounded,
+                            size: 17, color: c.textTertiary),
                       ]),
                     ),
                   ),
                 ),
-            ],
-          ),
+              ),
+            ),
         ]),
       ),
     );
@@ -806,22 +812,14 @@ class _NoAccount extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppColors.forDark(isDark);
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 16),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(
-              color: c.primarySoft,
-              borderRadius: BorderRadius.circular(24),
-            ),
-            child: Icon(Icons.link_off_rounded, color: c.primary, size: 34),
-          ),
+          const OrbitMark(icon: Icons.link_rounded),
           const SizedBox(height: 20),
           Text('还没有账户',
               style: TextStyle(
-                  fontSize: 20,
+                  fontSize: 23,
                   fontWeight: FontWeight.w700,
                   color: c.textPrimary)),
           const SizedBox(height: 6),
@@ -855,18 +853,19 @@ class _ConnBanner extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
       decoration: BoxDecoration(
-        color: c.error.withValues(alpha: isDark ? 0.14 : 0.08),
+        color: c.error.withValues(alpha: isDark ? 0.12 : 0.06),
         borderRadius: BorderRadius.circular(AppRadius.md),
         border: Border.all(color: c.error.withValues(alpha: 0.25), width: 0.8),
       ),
       child: Row(children: [
-        Icon(Icons.cloud_off_rounded, size: 18, color: c.error),
+        Icon(Icons.cloud_off_rounded, size: 22, color: c.error),
         const SizedBox(width: 8),
         Expanded(
           child: Text(message,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5, height: 1.35, color: c.textPrimary)),
+              style: TextStyle(
+                  fontSize: 13.5, height: 1.45, color: c.textPrimary)),
         ),
         TextButton(
           onPressed: onRetry,

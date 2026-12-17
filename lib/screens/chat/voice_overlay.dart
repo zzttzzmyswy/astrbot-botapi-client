@@ -58,15 +58,18 @@ class _VoiceOverlayState extends State<VoiceOverlay>
         final amp = (widget.amplitude.clamp(0.0, 1.0)) * 0.75 + 0.20;
         return AnimatedContainer(
           duration: AppMotion.fast,
-          height: 64,
+          constraints: const BoxConstraints(minHeight: 64),
+          margin: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             color: cancel ? c.error.withValues(alpha: 0.08) : c.surface,
-            border: Border(top: BorderSide(color: c.divider, width: 0.5)),
+            border: Border.all(color: cancel ? c.error : c.border),
+            borderRadius: BorderRadius.circular(AppRadius.xl),
           ),
           child: SafeArea(
             top: false,
+            bottom: false,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               child: Row(children: [
                 Container(
                   width: 32,
@@ -82,42 +85,42 @@ class _VoiceOverlayState extends State<VoiceOverlay>
                           spreadRadius: 0.5)
                     ],
                   ),
-                  child: Icon(
-                      cancel ? Icons.delete_outline : Icons.mic_rounded,
-                      color: Colors.white,
-                      size: 18),
+                  child: Icon(cancel ? Icons.delete_outline : Icons.mic_rounded,
+                      color: c.surface, size: 18),
                 ),
                 const SizedBox(width: 12),
-                SizedBox(
-                    height: 30,
-                    child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: List.generate(9, (i) {
-                          final phase = t * 2 * pi + i * 0.7;
-                          final wave = 0.5 + 0.5 * sin(phase);
-                          final h =
-                              (8 + wave * 20 * amp).clamp(6.0, 28.0);
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 2),
-                            child: Container(
-                              width: 4,
-                              height: h,
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                    begin: Alignment.bottomCenter,
-                                    end: Alignment.topCenter,
-                                    colors: [
-                                      accent.withValues(alpha: 0.5),
-                                      accent
-                                    ]),
-                                borderRadius:
-                                    BorderRadius.circular(3),
-                              ),
-                            ),
-                          );
-                        }))),
+                Expanded(
+                    child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: SizedBox(
+                            height: 30,
+                            child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: List.generate(9, (i) {
+                                  final phase = t * 2 * pi + i * 0.7;
+                                  final wave = 0.5 + 0.5 * sin(phase);
+                                  final h =
+                                      (8 + wave * 20 * amp).clamp(6.0, 28.0);
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 2),
+                                    child: Container(
+                                      width: 4,
+                                      height: h,
+                                      decoration: BoxDecoration(
+                                        gradient: LinearGradient(
+                                            begin: Alignment.bottomCenter,
+                                            end: Alignment.topCenter,
+                                            colors: [
+                                              accent.withValues(alpha: 0.5),
+                                              accent
+                                            ]),
+                                        borderRadius: BorderRadius.circular(3),
+                                      ),
+                                    ),
+                                  );
+                                }))))),
                 const SizedBox(width: 12),
                 Text(_fmt(_sw.elapsed),
                     style: TextStyle(
@@ -125,7 +128,7 @@ class _VoiceOverlayState extends State<VoiceOverlay>
                         fontSize: 15,
                         fontFeatures: const [FontFeature.tabularFigures()],
                         fontWeight: FontWeight.w600)),
-                const Spacer(),
+                const SizedBox(width: 8),
                 Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(
                       cancel

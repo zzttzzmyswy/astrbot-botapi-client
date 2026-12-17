@@ -27,7 +27,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     surfaceContainerLowest: c.background,
     surfaceContainerLow: c.surface,
     surfaceContainer: c.surface,
-    surfaceContainerHigh: c.surface,
+    surfaceContainerHigh: c.surfaceMuted,
     surfaceContainerHighest: c.surfaceMuted,
     outline: c.border,
     outlineVariant: c.divider,
@@ -42,7 +42,7 @@ ThemeData buildAppTheme(Brightness brightness) {
   );
 
   final radius12 = BorderRadius.circular(AppRadius.md);
-  final radius14 = BorderRadius.circular(14);
+  final radius14 = BorderRadius.circular(AppRadius.lg);
 
   return base.copyWith(
     scaffoldBackgroundColor: c.background,
@@ -54,6 +54,14 @@ ThemeData buildAppTheme(Brightness brightness) {
       bodyColor: c.textPrimary,
       displayColor: c.textPrimary,
     ),
+    switchTheme: SwitchThemeData(
+      trackColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected) ? c.primary : c.surfaceMuted),
+      thumbColor: WidgetStateProperty.resolveWith((states) =>
+          states.contains(WidgetState.selected)
+              ? c.onPrimary
+              : c.textSecondary),
+    ),
     appBarTheme: AppBarTheme(
       backgroundColor: c.surface,
       surfaceTintColor: Colors.transparent,
@@ -62,11 +70,10 @@ ThemeData buildAppTheme(Brightness brightness) {
       scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: TextStyle(
-          fontSize: 18, fontWeight: FontWeight.w600, color: c.textPrimary),
-      systemOverlayStyle: (isDark
-              ? SystemUiOverlayStyle.light
-              : SystemUiOverlayStyle.dark)
-          .copyWith(
+          fontSize: 19, fontWeight: FontWeight.w700, color: c.textPrimary),
+      systemOverlayStyle:
+          (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+              .copyWith(
         statusBarColor: Colors.transparent,
         systemNavigationBarColor: Colors.transparent,
         systemNavigationBarIconBrightness:
@@ -78,9 +85,8 @@ ThemeData buildAppTheme(Brightness brightness) {
     iconTheme: IconThemeData(color: c.textSecondary),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: c.surfaceMuted,
-      contentPadding:
-          const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      fillColor: c.surface,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       hintStyle: TextStyle(color: c.textTertiary),
       labelStyle: TextStyle(color: c.textSecondary),
       floatingLabelStyle: TextStyle(color: c.primary),
@@ -89,8 +95,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       border: OutlineInputBorder(
           borderRadius: radius14, borderSide: BorderSide.none),
       enabledBorder: OutlineInputBorder(
-          borderRadius: radius14,
-          borderSide: const BorderSide(color: Colors.transparent, width: 1.2)),
+          borderRadius: radius14, borderSide: BorderSide(color: c.border)),
       focusedBorder: OutlineInputBorder(
           borderRadius: radius14,
           borderSide: BorderSide(color: c.primary, width: 1.5)),
@@ -124,7 +129,7 @@ ThemeData buildAppTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       titleTextStyle: TextStyle(
-          fontSize: 18, fontWeight: FontWeight.w600, color: c.textPrimary),
+          fontSize: 19, fontWeight: FontWeight.w700, color: c.textPrimary),
       contentTextStyle:
           TextStyle(fontSize: 14.5, height: 1.5, color: c.textSecondary),
     ),
@@ -140,7 +145,8 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
-      backgroundColor: isDark ? const Color(0xFF2A2A35) : const Color(0xFF26262F),
+      backgroundColor:
+          isDark ? const Color(0xFF2A2A35) : const Color(0xFF26262F),
       contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
       shape: RoundedRectangleBorder(borderRadius: radius12),
       insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -164,10 +170,14 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: ButtonStyle(
-        visualDensity: VisualDensity.compact,
+        minimumSize: const WidgetStatePropertyAll(Size(0, 44)),
+        padding:
+            const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 4)),
         side: WidgetStatePropertyAll(BorderSide(color: c.border)),
         backgroundColor: WidgetStateProperty.resolveWith((s) =>
-            s.contains(WidgetState.selected) ? c.primarySoft : Colors.transparent),
+            s.contains(WidgetState.selected)
+                ? c.primarySoft
+                : Colors.transparent),
         foregroundColor: WidgetStateProperty.resolveWith((s) =>
             s.contains(WidgetState.selected) ? c.primary : c.textSecondary),
       ),

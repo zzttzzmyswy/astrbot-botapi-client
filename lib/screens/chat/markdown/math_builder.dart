@@ -37,7 +37,9 @@ class LatexInlineBuilder extends md.MarkdownElementBuilder {
       TextSpan(children: [
         WidgetSpan(
           alignment: PlaceholderAlignment.middle,
-          child: _math(latex, fg: fg, isDark: isDark, fontSize: size),
+          child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: _math(latex, fg: fg, isDark: isDark, fontSize: size)),
         ),
       ]),
     );
@@ -64,8 +66,10 @@ class LatexBlockBuilder extends md.MarkdownElementBuilder {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Center(
-        child: _math(latex,
-            fg: fg, isDark: isDark, fontSize: 17, display: true),
+        child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: _math(latex,
+                fg: fg, isDark: isDark, fontSize: 19, display: true)),
       ),
     );
   }
@@ -81,8 +85,7 @@ Widget _math(
   final style = TextStyle(color: fg, fontSize: fontSize);
   return fmath.Math.tex(
     latex,
-    mathStyle:
-        display ? fmath.MathStyle.display : fmath.MathStyle.text,
+    mathStyle: display ? fmath.MathStyle.display : fmath.MathStyle.text,
     textStyle: style,
     onErrorFallback: (err) => _fallback(latex, fg, isDark, fontSize),
   );
@@ -110,6 +113,28 @@ Widget _fallback(String latex, Color fg, bool isDark, double fontSize) {
   );
 }
 
+/// 待闭合的块保留全部原文和换行，不提前交给公式解析器。
+class _PendingLatexBuilder extends md.MarkdownElementBuilder {
+  final Color fg;
+  _PendingLatexBuilder(this.fg);
+
+  @override
+  Widget visitElementAfterWithContext(BuildContext context, mdp.Element element,
+      TextStyle? preferredStyle, TextStyle? parentStyle) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: fg.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text(element.textContent,
+          style: TextStyle(
+              color: fg, fontSize: 14, height: 1.5, fontFamily: 'monospace')),
+    );
+  }
+}
+
 /// tag → builder 映射，交给 `MarkdownBody.builders`。
 Map<String, md.MarkdownElementBuilder> latexBuilders({
   required Color fg,
@@ -117,5 +142,6 @@ Map<String, md.MarkdownElementBuilder> latexBuilders({
 }) =>
     {
       kLatexInlineTag: LatexInlineBuilder(fg: fg, isDark: isDark),
+      kPendingLatexTag: _PendingLatexBuilder(fg),
       kLatexBlockTag: LatexBlockBuilder(fg: fg, isDark: isDark),
     };

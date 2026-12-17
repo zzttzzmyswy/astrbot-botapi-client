@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/chat_provider.dart';
 import 'chat_screen.dart';
 import '../design/tokens.dart';
+import '../design/orbit_mark.dart';
 import '../widgets/account_form.dart';
 
 class SetupScreen extends ConsumerStatefulWidget {
@@ -43,8 +44,8 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
         serverUrl: server, token: token, label: _labelCtrl.text.trim());
     if (!mounted) return;
     if (ok) {
-      Navigator.of(context)
-          .pushReplacement(MaterialPageRoute(builder: (_) => const ChatScreen()));
+      Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const ChatScreen()));
     } else {
       setState(() {
         _saving = false;
@@ -69,7 +70,7 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
               height: 420,
               decoration: BoxDecoration(
                 gradient: RadialGradient(colors: [
-                  c.primary.withValues(alpha: isDark ? 0.28 : 0.16),
+                  c.primary.withValues(alpha: isDark ? 0.12 : 0.10),
                   c.primary.withValues(alpha: 0),
                 ]),
               ),
@@ -86,31 +87,16 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 76,
-                        height: 76,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: c.bubbleMineGradient),
-                          borderRadius: BorderRadius.circular(24),
-                          boxShadow: AppShadows.mine(c.bubbleMineGradient[1]),
-                        ),
-                        child: const Icon(Icons.smart_toy_rounded,
-                            size: 40, color: Colors.white),
-                      ),
-                    ),
+                    const Center(child: OrbitMark()),
                     const SizedBox(height: 20),
-                    Text('欢迎使用 Bot助手',
+                    Text('欢迎使用 Bot 助手',
                         style: TextStyle(
-                            fontSize: 24,
+                            fontSize: 26,
                             fontWeight: FontWeight.w700,
                             color: c.textPrimary),
                         textAlign: TextAlign.center),
                     const SizedBox(height: 8),
-                    Text('连接你的 AstrBot，随时随地对话',
+                    Text('连接你的 AstrBot，开始第一段对话',
                         style: TextStyle(fontSize: 14, color: c.textSecondary),
                         textAlign: TextAlign.center),
                     const SizedBox(height: 32),
@@ -128,16 +114,19 @@ class _SetupScreenState extends ConsumerState<SetupScreen> {
                     FilledButton(
                       onPressed: _saving ? null : _onSave,
                       child: _saving
-                          ? const SizedBox(
+                          ? SizedBox(
                               height: 20,
                               width: 20,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
+                                  strokeWidth: 2, color: c.onPrimary))
                           : const Text('开始聊天'),
                     ),
                     const SizedBox(height: 16),
-                    Text('需先在 AstrBot 安装 astrbot_plugin_botapi 插件并生成 Token',
-                        style: TextStyle(fontSize: 12, color: c.textTertiary),
+                    Text('请先在 AstrBot 安装 astrbot_plugin_botapi\n并生成连接用的 Token',
+                        style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.6,
+                            color: c.textSecondary),
                         textAlign: TextAlign.center),
                   ],
                 ),

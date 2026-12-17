@@ -20,7 +20,7 @@ class StreamingBubble extends StatelessWidget {
     final c = AppColors.forDark(isDark);
     return Padding(
       padding: const EdgeInsets.only(
-          left: AppSpacing.md, right: AppSpacing.md, bottom: 12),
+          left: AppSpacing.lg, right: AppSpacing.lg, bottom: 12),
       child: Align(
         alignment: Alignment.centerLeft,
         child: ConstrainedBox(
@@ -38,7 +38,7 @@ class StreamingBubble extends StatelessWidget {
               boxShadow: AppShadows.bubble(isDark),
             ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -82,10 +82,10 @@ class _PulseDotState extends State<_PulseDot>
   Widget build(BuildContext context) => FadeTransition(
         opacity: Tween(begin: 0.25, end: 1.0).animate(_c),
         child: Container(
-          width: 8,
-          height: 8,
-          decoration:
-              BoxDecoration(color: widget.color, shape: BoxShape.circle),
+          width: 16,
+          height: 5,
+          decoration: BoxDecoration(
+              color: widget.color, borderRadius: BorderRadius.circular(3)),
         ),
       );
 }

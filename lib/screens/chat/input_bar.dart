@@ -47,99 +47,97 @@ class ChatInputBar extends StatelessWidget {
         SlashSuggestionPanel(
             matches: slashMatches, isDark: isDark, onPick: onPickSlash),
       Container(
-        padding: EdgeInsets.only(
-            left: 8,
-            right: 8,
-            top: 8,
-            bottom: (keyVisible ? 8 : 8 + pad.bottom)),
+        margin:
+            EdgeInsets.fromLTRB(12, 6, 12, 12 + (keyVisible ? 0 : pad.bottom)),
+        padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
             color: c.surface,
-            border: Border(top: BorderSide(color: c.divider, width: 0.5))),
-        child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _RoundButton(
-                tooltip: attachOpen ? '收起' : '附件',
-                onTap: showAttachment,
-                bg: attachOpen ? c.primarySoft : c.surfaceMuted,
-                child: AnimatedRotation(
-                  turns: attachOpen ? 0.125 : 0,
-                  duration: AppMotion.normal,
-                  curve: AppMotion.curve,
-                  child: Icon(Icons.add_rounded,
-                      color: attachOpen ? c.primary : c.textSecondary,
-                      size: 26),
-                ),
+            borderRadius: BorderRadius.circular(30),
+            boxShadow: AppShadows.card(isDark),
+            border: Border.all(color: c.border)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          _RoundButton(
+            tooltip: attachOpen ? '收起' : '附件',
+            onTap: showAttachment,
+            bg: attachOpen ? c.primarySoft : c.surfaceMuted,
+            child: AnimatedRotation(
+              turns: attachOpen ? 0.125 : 0,
+              duration: AppMotion.normal,
+              curve: AppMotion.curve,
+              child: Icon(Icons.add_rounded,
+                  color: attachOpen ? c.primary : c.textSecondary, size: 26),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+              child: Container(
+            constraints: const BoxConstraints(minHeight: 48, maxHeight: 140),
+            decoration: BoxDecoration(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              maxLines: null,
+              textCapitalization: TextCapitalization.sentences,
+              cursorColor: c.primary,
+              style:
+                  TextStyle(color: c.textPrimary, fontSize: 16, height: 1.35),
+              decoration: InputDecoration(
+                hintText: '输入消息或 / 指令',
+                hintStyle: TextStyle(color: c.textTertiary, fontSize: 15.5),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                isCollapsed: true,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                  child: Container(
-                constraints: const BoxConstraints(minHeight: 44, maxHeight: 140),
-                decoration: BoxDecoration(
-                  color: c.surfaceMuted,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                child: TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  maxLines: null,
-                  textCapitalization: TextCapitalization.sentences,
-                  cursorColor: c.primary,
-                  style: TextStyle(
-                      color: c.textPrimary, fontSize: 16, height: 1.35),
-                  decoration: InputDecoration(
-                    hintText: '发消息，或输入 / 使用指令',
-                    hintStyle: TextStyle(color: c.textTertiary, fontSize: 15.5),
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    isCollapsed: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 12),
-                  ),
-                ),
-              )),
-              const SizedBox(width: 8),
-              AnimatedSwitcher(
-                duration: AppMotion.normal,
-                switchInCurve: Curves.easeOutBack,
-                transitionBuilder: (child, animation) =>
-                    ScaleTransition(scale: animation, child: child),
-                child: hasText
-                    ? _RoundButton(
-                        key: const ValueKey('send'),
-                        tooltip: '发送',
-                        onTap: send,
-                        gradient: c.bubbleMineGradient,
-                        shadow: AppShadows.mine(c.bubbleMineGradient[1]),
-                        child: const Icon(Icons.arrow_upward_rounded,
-                            color: Colors.white, size: 22),
-                      )
-                    : GestureDetector(
-                        key: const ValueKey('mic'),
-                        onLongPressStart: (_) => onVoiceStart(),
-                        onLongPressMoveUpdate: (d) =>
-                            onVoiceMove(d.localPosition.dy),
-                        onLongPressEnd: (_) => onVoiceEnd(),
-                        onLongPressCancel: onVoiceCancel,
-                        // 不能用 Tooltip：它自带长按识别器，会抢赢手势竞技场，
-                        // 只弹提示而不触发 onLongPressStart（录音失效）。
-                        child: Semantics(
-                          label: '按住说话',
-                          button: true,
-                          child: Container(
-                            width: 44,
-                            height: 44,
-                            decoration: BoxDecoration(
-                                shape: BoxShape.circle, color: c.surfaceMuted),
-                            child: Icon(Icons.mic_none_rounded,
-                                color: c.textSecondary, size: 24),
-                          ),
-                        ),
+            ),
+          )),
+          const SizedBox(width: 4),
+          AnimatedSwitcher(
+            duration: AppMotion.normal,
+            switchInCurve: AppMotion.curve,
+            transitionBuilder: (child, animation) =>
+                ScaleTransition(scale: animation, child: child),
+            child: hasText
+                ? _RoundButton(
+                    key: const ValueKey('send'),
+                    tooltip: '发送',
+                    onTap: send,
+                    gradient: c.bubbleMineGradient,
+                    shadow: AppShadows.mine(c.bubbleMineGradient[1]),
+                    child: Icon(Icons.arrow_upward_rounded,
+                        color: c.bubbleMineText, size: 22),
+                  )
+                : GestureDetector(
+                    key: const ValueKey('mic'),
+                    behavior: HitTestBehavior.opaque,
+                    onLongPressStart: (_) => onVoiceStart(),
+                    onLongPressMoveUpdate: (d) =>
+                        onVoiceMove(d.localPosition.dy),
+                    onLongPressEnd: (_) => onVoiceEnd(),
+                    onLongPressCancel: onVoiceCancel,
+                    // 不能用 Tooltip：它自带长按识别器，会抢赢手势竞技场，
+                    // 只弹提示而不触发 onLongPressStart（录音失效）。
+                    child: Semantics(
+                      label: '按住说话',
+                      button: true,
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                            shape: BoxShape.circle, color: c.primarySoft),
+                        child: Icon(Icons.mic_none_rounded,
+                            color: c.primary, size: 24),
                       ),
-              ),
-            ]),
+                    ),
+                  ),
+          ),
+        ]),
       ),
     ]);
   }
@@ -185,7 +183,8 @@ class _RoundButton extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onTap,
-              child: SizedBox(width: 44, height: 44, child: Center(child: child)),
+              child:
+                  SizedBox(width: 48, height: 48, child: Center(child: child)),
             ),
           ),
         ),
