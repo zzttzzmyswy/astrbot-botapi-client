@@ -141,4 +141,10 @@ void main() {
       expect(_tags(nodes, 'li'), hasLength(2));
     });
   });
+
+  test('流式跨行公式未闭合时保留原文，异类定界符不能结束', () {
+    const src = r'$$' '\n' r'x+y' '\n' r'\]';
+    expect(_plain(_doc().parse(src)), src);
+    expect(_plain(_doc().parse(r'\[' '\n' 'abc')), contains('abc'));
+  });
 }
