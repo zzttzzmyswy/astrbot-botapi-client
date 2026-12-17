@@ -33,9 +33,6 @@ final _blockFence = RegExp(
 /// 纯定界符行：`$$` 或 `\[`，公式内容从后续行收集到收尾定界符为止。
 final _openFence = RegExp(r'^\s*(?:\$\$|\\\[)\s*$', multiLine: true);
 
-/// 跨行块的收尾定界符。
-final _closeFence = RegExp(r'^\s*(?:\$\$|\\\])\s*$', multiLine: true);
-
 /// `canParse` 用的块起点：整行闭合的公式，或独占一行的开定界符。
 /// 必须覆盖后者，否则跨行块会被 `ParagraphSyntax` 先行吞掉。
 final _blockStart = RegExp(
@@ -100,17 +97,18 @@ class LatexBlockSyntax extends md.BlockSyntax {
     // 定界符独占一行：持续收集直到收尾定界符或文档结束。
     final collected = <String>[];
     parser.advance();
+    final close = line.trim() == r'$$' ? r'$$' : r'\]';
     var closed = false;
     while (!parser.isDone) {
       final cur = parser.current.content;
       parser.advance();
-      if (_closeFence.hasMatch(cur)) {
+      if (cur.trim() == close) {
         closed = true;
         break;
       }
       collected.add(cur);
     }
-    if (!closed) return null;
+    if (!closed) return md.Element.text('p', [line, ...collected].join('\n'));
 
     final latex = collected.join('\n').trim();
     if (latex.isEmpty) return null;

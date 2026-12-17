@@ -65,4 +65,70 @@ void main() {
     expect(recv.where((c) => c == 'A').length, 1,
         reason: '重叠 connect 不得让同一条 delta 被投递多次');
   });
+
+  test('分字节 UTF8、无 event、坏帧、多 data、注释和 CRLF 均按事件边界隔离', () async {
+    final bytes = utf8.encode('data: {"content":"中文"}\r\n\r\n'
+        'event: message\ndata: {"content":1\ndata: 2}\n\n'
+        'bad: ignore\nevent: message\ndata: {"type":"text",\n: comment\ndata: "content":"好"}\n\n'
+        'event: ping\n\n');
+    final c = _SpyClient(
+        send: () async => _resp(Stream.fromIterable(bytes.map((b) => [b]))));
+    final events = c.events.map((e) => [e.event, e.content]).toList();
+    await c.connect();
+    await Future<void>.delayed(Duration.zero);
+    await c.dispose();
+    expect(await events, [
+      ['message', '中文'],
+      ['message', '好'],
+      ['ping', null]
+    ]);
+  });
+
+  test('503 退避重连，401 停止，响应流被取消', () async {
+    for (final code in [503, 401]) {
+      var cancelled = false;
+      final body = StreamController<List<int>>(onCancel: () {
+        cancelled = true;
+      });
+      final c = _SpyClient(
+          send: () async => http.StreamedResponse(body.stream, code));
+      final states = c.state.map((s) => s.name).toList();
+      await c.connect();
+      await c.dispose();
+      expect(
+          (await states).last, code == 503 ? 'reconnecting' : 'disconnected');
+      expect(cancelled, isTrue);
+    }
+  });
+
+  test('dispose 期间晚到的握手不再启动流', () async {
+    final gate = Completer<http.StreamedResponse>();
+    final c = _SpyClient(send: () => gate.future);
+    final attempt = c.connect();
+    await c.dispose();
+    var cancelled = false;
+    final body = StreamController<List<int>>(onCancel: () {
+      cancelled = true;
+    });
+    gate.complete(_resp(body.stream));
+    await attempt;
+    expect(cancelled, isTrue);
+  });
+
+  testWidgets('握手失败后新一轮接管，旧重试不会再占用新连接', (tester) async {
+    var calls = 0;
+    final stream = StreamController<List<int>>.broadcast();
+    final c = _SpyClient(send: () async {
+      if (++calls == 1) throw http.ClientException('offline');
+      return _resp(stream.stream);
+    });
+    final first = c.connect();
+    await tester.pump();
+    await c.connect();
+    await tester.pump(const Duration(seconds: 4));
+    await first;
+    await c.dispose();
+    await stream.close();
+    expect(calls, 2);
+  });
 }

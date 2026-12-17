@@ -44,6 +44,7 @@ class ImageBubble extends ConsumerStatefulWidget {
 }
 
 class _ImageBubbleState extends ConsumerState<ImageBubble> {
+  final _heroTag = Object();
   String? _downloaded;
   bool _loading = false;
 
@@ -59,17 +60,13 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
   @override
   void didUpdateWidget(covariant ImageBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 对方图片由 ChatNotifier 收到事件后自动下载，完成时只更新 localPath；
-    // 旧实现额外要求 _loading（仅「点击下载」路径为 true），自动下载完成后
-    // 气泡仍停在占位图，需要用户再点一次。localPath 一到就切换。
-    if (_downloaded == null && !widget.isMe) {
-      final lp = widget.m.localPath ?? '';
-      if (lp.isNotEmpty && lp != oldWidget.m.localPath) {
-        setState(() {
-          _downloaded = lp;
-          _loading = false;
-        });
-      }
+    final m = widget.m;
+    if (oldWidget.m.createdAt != m.createdAt ||
+        oldWidget.m.attachmentId != m.attachmentId ||
+        oldWidget.m.localPath != m.localPath) {
+      final path = m.localPath;
+      _downloaded = path == null || path.isEmpty ? null : path;
+      _loading = false;
     }
   }
 
@@ -83,18 +80,20 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
     }
     final path =
         await ref.read(chatProvider.notifier).downloadMedia(url);
-    if (path != null && mounted) {
+    if (!mounted || widget.m.attachmentId != url) return;
+    if (path != null) {
       setState(() {
         _downloaded = path;
         _loading = false;
       });
-    } else if (mounted) {
+    } else {
       setState(() => _loading = false);
     }
   }
 
   void _openFullScreen() {
-    if (_downloaded == null) {
+    final path = _downloaded;
+    if (path == null) {
       _tryDownload();
       return;
     }
@@ -102,8 +101,8 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
       opaque: false,
       barrierColor: Colors.black87,
       barrierDismissible: true,
-      pageBuilder: (_, __, ___) => _FullScreenImage(
-          path: _downloaded!, heroTag: 'img_${widget.m.createdAt}_${_downloaded!}'),
+      pageBuilder: (_, __, ___) =>
+          _FullScreenImage(path: path, heroTag: _heroTag),
     ));
   }
 
@@ -115,11 +114,11 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
         widget.m.status == MessageStatus.uploading;
     final prog = widget.m.uploadProgress ?? 0;
     final radius = BorderRadius.circular(AppRadius.lg);
-    if (_downloaded != null) {
+    if (_downloaded != null && widget.m.status != MessageStatus.error) {
       return GestureDetector(
         onTap: uploading ? null : _openFullScreen,
         child: Hero(
-          tag: 'img_${widget.m.createdAt}_${_downloaded!}',
+          tag: _heroTag,
           child: Container(
             decoration: BoxDecoration(
               borderRadius: radius,
@@ -209,7 +208,7 @@ class _ImageBubbleState extends ConsumerState<ImageBubble> {
 
 class _FullScreenImage extends StatelessWidget {
   final String path;
-  final String heroTag;
+  final Object heroTag;
   const _FullScreenImage({required this.path, required this.heroTag});
   @override
   Widget build(BuildContext context) => Scaffold(

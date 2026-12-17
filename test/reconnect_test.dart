@@ -29,4 +29,10 @@ void main() {
       expect(a.nextDelay(baseMs: 1000, maxMs: 30000), 1000);
     });
   });
+
+  test('长时间断网不因整数溢出变成零延时轮询', () {
+    for (var i = 5; i <= 100; i++) {
+      expect(reconnectDelayMs(i, baseMs: 1000, maxMs: 30000), 30000);
+    }
+  });
 }

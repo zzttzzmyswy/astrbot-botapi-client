@@ -85,4 +85,17 @@ void main() {
       await sCtrl.close();
     });
   });
+
+  test('并发接管只保留最后一个 client，前面的订阅同步脱离', () async {
+    final conn = ActiveConnection();
+    final clients = List.generate(
+        64, (_) => BotApiClient(serverUrl: 'http://x', token: 't'));
+    await Future.wait(clients.map((c) => conn.install(
+        client: c,
+        eventSub: c.events.listen((_) {}),
+        stateSub: c.state.listen((_) {}))));
+    expect(conn.client, same(clients.last));
+    expect(clients.where((c) => !c.isDisposed), [clients.last]);
+    await conn.disposeCurrent();
+  });
 }

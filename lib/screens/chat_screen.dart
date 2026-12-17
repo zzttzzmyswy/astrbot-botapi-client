@@ -549,11 +549,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final ok = await _audioService.hasPermission();
     if (!ok || !mounted) return;
     if (!_voiceHeld || gesture != _voiceGesture) return; // 授权期间已松手
-    await _audioService.startRecording();
-    if (!mounted) return;
+    if (!await _audioService.startRecording() || !mounted) return;
     if (!_voiceHeld || gesture != _voiceGesture) {
       // recorder.start 期间已松手/取消：停掉并丢弃，不留常开麦克风。
-      await _audioService.stopRecording();
+      _discardRecording(await _audioService.stopRecording());
       return;
     }
     setState(() {
@@ -585,20 +584,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  void _discardRecording(File? file) {
+    try {
+      file?.deleteSync();
+    } on FileSystemException {
+      // 临时文件可能已被系统清理。
+    }
+  }
+
   Future<void> _endVoice() async {
     _voiceHeld = false;
     if (!_recording) return; // 录音尚未真正开始：_startVoice 会自行收尾
     _recSub?.cancel();
     _recSub = null;
-    final file = await _audioService.stopRecording();
-    ref.read(audioProvider.notifier).stopRecording();
     final cancel = _recCancel;
-    if (!mounted) return;
+    ref.read(audioProvider.notifier).stopRecording();
     setState(() {
       _recording = false;
       _recCancel = false;
     });
-    if (cancel || file == null) return;
+    final file = await _audioService.stopRecording();
+    if (cancel || !mounted) {
+      _discardRecording(file);
+      return;
+    }
+    if (file == null) return;
 
     final notifier = ref.read(chatProvider.notifier);
     final key =

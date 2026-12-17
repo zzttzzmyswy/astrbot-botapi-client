@@ -67,9 +67,12 @@ class MediaRegistry {
   }) async {
     final entries = <DownloadEntry>[];
 
-    for (final m in messages) {
+    final seen = <String>{};
+    for (final m in messages.reversed) {
+      // 下载管理不能删除用户原件。消息按时间升序传入，同路径保留最新引用。
+      if (m.isFromMe) continue;
       final p = m.localPath ?? '';
-      if (p.isEmpty) continue;
+      if (p.isEmpty || !seen.add(p)) continue;
       final f = File(p);
       if (!await f.exists()) continue; // 文件被清，消息保留（可重新下载）
       final fallback = p.split('/').last.split('\\').last;

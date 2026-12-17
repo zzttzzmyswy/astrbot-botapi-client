@@ -23,6 +23,7 @@ import 'package:astrbot_app/models/history_row.dart';
 import 'package:astrbot_app/models/message.dart';
 import 'package:astrbot_app/providers/chat_provider.dart';
 import 'package:astrbot_app/services/botapi_client.dart';
+import 'package:astrbot_app/services/audio_playback_service.dart';
 import 'package:astrbot_app/services/botapi_http.dart';
 import 'package:astrbot_app/services/cache_service.dart';
 import 'package:astrbot_app/services/config_service.dart';
@@ -40,6 +41,14 @@ class _FakeConnectivityPlatform extends ConnectivityPlatform {
 /// 假 REST 客户端：记录会话调用，历史/媒体返回空。
 class _FakeHttp implements BotApiHttp {
   List<ChatSession> sessions = const [];
+  bool online = true;
+  Future<List<ChatSession>>? nextSessions;
+  Future<String?>? sendResult;
+  Future<HistoryResult>? nextHistory;
+  Completer<void>? historyRequested;
+  Future<File?>? downloadResult;
+  Future<ChatSession?>? createResult;
+  List<HistoryRow> history = [];
   Object? sessionsError; // 若置为 SessionApiUnavailable 实例则 fetchSessions 抛之
   final calls = <String>[];
   String _sid = '';
@@ -62,14 +71,14 @@ class _FakeHttp implements BotApiHttp {
   @override
   Future<bool> auth() async {
     calls.add('auth');
-    return true;
+    return online;
   }
 
   @override
   Future<String?> sendMessage({String? text, List<String>? fileIds}) async {
     sendCount++;
     sentSessionIds.add(_sid);
-    return 'msg_id';
+    return sendResult ?? Future.value('msg_id');
   }
 
   @override
@@ -82,11 +91,14 @@ class _FakeHttp implements BotApiHttp {
   @override
   Future<File?> downloadByUrl(String url,
           {void Function(int received, int? total)? onProgress}) async =>
-      null;
+      downloadResult;
 
   @override
   Future<List<ChatSession>> fetchSessions() async {
     calls.add('fetchSessions');
+    final pending = nextSessions;
+    nextSessions = null;
+    if (pending != null) return pending;
     if (sessionsError != null) throw sessionsError!;
     return sessions;
   }
@@ -94,12 +106,27 @@ class _FakeHttp implements BotApiHttp {
   @override
   Future<HistoryResult> fetchHistory({int? since, int? before, int limit = 50}) async {
     calls.add('fetchHistory');
-    return const HistoryResult(messages: [], hasMore: false);
+    historyRequested?.complete();
+    historyRequested = null;
+    final pending = nextHistory;
+    nextHistory = null;
+    if (pending != null) return pending;
+    if (limit > 50) limit = 50; // 模拟服务端单页限制，强制覆盖 before 分页
+    final rows = history
+        .where((r) =>
+            r.messageId > (since ?? 0) &&
+            (before == null || r.messageId < before))
+        .toList();
+    return HistoryResult(
+        messages:
+            rows.length > limit ? rows.sublist(rows.length - limit) : rows,
+        hasMore: rows.length > limit);
   }
 
   @override
   Future<ChatSession?> createSession(String name) async {
     calls.add('createSession');
+    if (createResult != null) return createResult!;
     createdNames.add(name);
     final s = ChatSession(id: 's_new_${createdNames.length}', name: name);
     sessions = [...sessions, s];
@@ -216,6 +243,20 @@ Future<TestNotifier> makeNotifier() async {
   await n.addAccount(
       serverUrl: 'http://fake/api/v1/botapi', token: 'tok1', label: 'BotA');
   return n;
+}
+
+class _Network extends _FakeConnectivityPlatform {
+  final changes = StreamController<List<ConnectivityResult>>.broadcast();
+  @override
+  Stream<List<ConnectivityResult>> get onConnectivityChanged => changes.stream;
+}
+
+class _Playback extends Fake implements AudioPlaybackNotifier {
+  bool playing = true;
+  @override
+  Future<void> stop() async {
+    playing = false;
+  }
 }
 
 void main() {
@@ -510,5 +551,220 @@ void main() {
     expect(n.state.currentSessionId, kDefaultSessionId,
         reason: '会话拉取失败时当前会话必须回退默认，不能用 A 遗留的会话 id');
     expect(n.state.sessionsError, '会话列表加载失败');
+  });
+
+  test('旧 connect 的会话列表迟到不会覆盖已切换的会话', () async {
+    final n = await makeNotifier();
+    final gate = Completer<List<ChatSession>>();
+    n._fakeHttp.nextSessions = gate.future;
+    n._fakeHttp.calls.clear();
+    final old = n.connect();
+    while (!n._fakeHttp.calls.contains('fetchSessions')) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    n.sessions = const [ChatSession(id: 's', name: 'new')];
+    await n.selectSession('s');
+    gate.complete([]);
+    await old;
+    expect(n.state.currentSessionId, 's');
+    expect(n.state.sessions.single.name, 'new');
+  });
+
+  test('相邻 final 和下一段 delta 不因并发落库丢失', () async {
+    final n = await makeNotifier();
+    await Future.wait([
+      for (final s in ['a', 'b'])
+        n.handleEventForTest(BotApiEvent(
+            event: 'message', type: 'text', content: s, isFinal: true)),
+      n.handleEventForTest(const BotApiEvent(
+          event: 'message', type: 'text', content: 'c', streaming: true)),
+    ]);
+    expect(n.state.messages.map((m) => m.content), ['a', 'b']);
+    expect(n.state.streamingText, 'c');
+  });
+
+  test('媒体上传完成后切换会话，不向新会话提交旧文件', () async {
+    final n = await makeNotifier();
+    final id = n.createPendingMedia(msgType: 'file');
+    n.sessions = const [ChatSession(id: 's', name: 'new')];
+    await n.selectSession('s');
+    n.finalizeMediaSend(id, 'f_1', 'file');
+    expect(n._fakeHttp.sendCount, 0);
+  });
+
+  test('文件上传成功仍须等待 message 确认，同一文件只提交一次', () async {
+    final n = await makeNotifier();
+    final gate = Completer<String?>();
+    n._fakeHttp.sendResult = gate.future;
+    final id = n.createPendingMedia(msgType: 'file');
+    n.finalizeMediaSend(id, 'f_1', 'file');
+    n.finalizeMediaSend(id, 'f_1', 'file');
+    expect(n.state.messages.single.status, MessageStatus.pending);
+    expect(n._fakeHttp.sendCount, 1);
+    gate.complete('ok');
+    await gate.future;
+    await Future<void>.delayed(Duration.zero);
+    expect(n.state.messages.single.status, MessageStatus.sent);
+  });
+
+  test('跨会话晚到的发送失败只更新原分区', () async {
+    final n = await makeNotifier();
+    final gate = Completer<String?>();
+    n._fakeHttp.sendResult = gate.future;
+    n.sendText('old');
+    n.sessions = const [ChatSession(id: 's', name: 'new')];
+    await n.selectSession('s');
+    gate.complete(null);
+    await Future<void>.delayed(Duration.zero);
+    expect(n.state.errorMessage, isNull);
+    expect(
+        (await CacheService()
+                .getMessages(accountId: '${n.state.currentAccountId}:default'))
+            .single
+            .status,
+        MessageStatus.error);
+  });
+
+  test('删除会话清除对应分区且待发队列不能复活记录', () async {
+    final n = await makeNotifier();
+    final s = await n.createSession('remove');
+    await n.selectSession(s!.id);
+    n._lastClient!.emitState(ConnState.disconnected);
+    await Future<void>.delayed(Duration.zero);
+    n.sendText('pending');
+    await n.deleteSession(s.id);
+    expect(
+        await CacheService()
+            .getMessageCount(accountId: '${n.state.currentAccountId}:${s.id}'),
+        0);
+  });
+
+  test('断连超过一页时可向前翻页，历史完整无重复', () async {
+    final n = await makeNotifier();
+    n._fakeHttp.history = [
+      for (var i = 1; i <= 125; i++)
+        HistoryRow(
+            messageId: i,
+            role: 'assistant',
+            type: 'text',
+            content: '$i',
+            timestamp: i)
+    ];
+    await n.connect();
+    expect(n.state.messages.length, 50);
+    expect(await n.loadMoreHistory(), isTrue);
+    expect(await n.loadMoreHistory(), isTrue);
+    expect(n.state.messages.map((m) => m.serverId),
+        [for (var i = 1; i <= 125; i++) i]);
+  });
+
+  test('重复点击重试不能再次提交正在发送的消息', () async {
+    final n = await makeNotifier();
+    final gate = Completer<String?>();
+    n._fakeHttp.sendResult = gate.future;
+    n.sendText('once');
+    await n.retryTextSend(n.state.messages.single.createdAt);
+    expect(n._fakeHttp.sendCount, 1);
+    gate.complete('ok');
+  });
+
+  test('SSE 重连时立即补漏，迟到的历史不写入新会话', () async {
+    final n = await makeNotifier();
+    final gate = Completer<HistoryResult>();
+    final started = Completer<void>();
+    n._fakeHttp.historyRequested = started;
+    n._fakeHttp.nextHistory = gate.future;
+    n._lastClient!.emitState(ConnState.reconnecting);
+    n._lastClient!.emitState(ConnState.connected);
+    await started.future.timeout(const Duration(seconds: 2));
+    expect(n._fakeHttp.nextHistory, isNull);
+    n.sessions = const [ChatSession(id: 's', name: 'new')];
+    await n.selectSession('s');
+    gate.complete(const HistoryResult(messages: [
+      HistoryRow(
+          messageId: 1,
+          role: 'assistant',
+          type: 'text',
+          content: 'late',
+          timestamp: 100)
+    ], hasMore: false));
+    await Future<void>.delayed(Duration.zero);
+    expect(
+        await CacheService()
+            .getMessageCount(accountId: '${n.state.currentAccountId}:s'),
+        0);
+    expect(n.state.messages, isEmpty);
+  });
+
+  test('切换账户后同路径下载不能复用旧账户结果', () async {
+    final n = await makeNotifier();
+    final old = Completer<File?>();
+    n._fakeHttp.downloadResult = old.future;
+    final first = n.downloadMedia('/photo');
+    await n.addAccount(serverUrl: 'http://other', token: 'other');
+    n._fakeHttp.downloadResult = Future.value(File('new'));
+    final second = n.downloadMedia('/photo');
+    old.complete(File('old'));
+    expect(await second, 'new');
+    expect(await first, isNull);
+  });
+
+  test('旧账户新建会话迟到不改变新账户列表', () async {
+    final n = await makeNotifier();
+    final old = Completer<ChatSession?>();
+    n._fakeHttp.createResult = old.future;
+    final first = n.createSession('private');
+    await n.addAccount(serverUrl: 'http://other', token: 'other');
+    old.complete(const ChatSession(id: 'x', name: 'private'));
+    await first;
+    expect(n.state.sessions, isEmpty);
+  });
+
+  test('新账户等待会话清单时，上一账户的上传完成不会排入新账户', () async {
+    final n = await makeNotifier();
+    final id = n.createPendingMedia(msgType: 'file');
+    final gate = Completer<List<ChatSession>>();
+    n._fakeHttp.nextSessions = gate.future;
+    n._fakeHttp.calls.clear();
+    final change = n.addAccount(serverUrl: 'http://other', token: 'other');
+    while (!n._fakeHttp.calls.contains('fetchSessions')) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    n.finalizeMediaSend(id, 'old', 'file');
+    gate.complete([]);
+    await change;
+    expect(n._fakeHttp.sendCount, 0);
+  });
+
+  test('切换会话停止旧会话播放', () async {
+    final n = await makeNotifier();
+    final playback = _Playback();
+    n.attachPlayback(playback);
+    n.sessions = const [ChatSession(id: 's', name: 'new')];
+    await n.selectSession('s');
+    expect(playback.playing, isFalse);
+  });
+
+  test('离线鉴权失败后网络恢复可自动重连', () async {
+    final network = _Network();
+    ConnectivityPlatform.instance = network;
+    addTearDown(network.changes.close);
+    final n = await makeNotifier();
+    n._fakeHttp.online = false;
+    await n.connect();
+    expect(n.state.connectionState, ConnState.disconnected);
+    final connected = Completer<void>();
+    final remove = n.addListener((s) {
+      if (s.connectionState == ConnState.connected && !connected.isCompleted) {
+        connected.complete();
+      }
+    });
+    addTearDown(remove);
+    n._fakeHttp.online = true;
+    network.changes.add([ConnectivityResult.none]);
+    network.changes.add([ConnectivityResult.wifi]);
+    await connected.future
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
+    expect(n.state.connectionState, ConnState.connected);
   });
 }

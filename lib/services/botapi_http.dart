@@ -1,5 +1,8 @@
 // lib/services/botapi_http.dart
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:dio/dio.dart';
 import 'package:http_parser/http_parser.dart';
@@ -71,17 +74,24 @@ class BotApiHttp {
   String get _base => botapiBase(serverUrl);
   Map<String, String> get _authHeaders => {'Authorization': 'Bearer $token'};
 
+  bool _retryRead(Object e) {
+    if (isTransientDioError(e)) return true;
+    if (e is! DioException) return false;
+    final code = e.response?.statusCode ?? 0;
+    return code == 408 || code >= 500;
+  }
+
   /// 校验 token。true=有效；false=无效(401)或不可达。
   /// 带 transient 重试：冷启动时 Dart HttpClient DNS 解析可能首几次失败
   /// （系统 curl 能解析但 dart:io 不能），重试几秒后即恢复。
   Future<bool> auth() async {
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 12),
+    ));
     try {
       return await withRetry<bool>(
         () async {
-          final dio = Dio(BaseOptions(
-            connectTimeout: const Duration(seconds: 12),
-            receiveTimeout: const Duration(seconds: 12),
-          ));
           final res = await dio.post('$_base/auth',
               data: {'token': token},
               options: Options(headers: {'Content-Type': 'application/json'}));
@@ -94,22 +104,14 @@ class BotApiHttp {
             response: res,
           );
         },
-        isTransient: (e) {
-          // 连接级（含 DNS host lookup 失败）、超时 → 重试；badResponse(5xx) 也重试。
-          if (e is DioException) {
-            return e.type == DioExceptionType.connectionError ||
-                e.type == DioExceptionType.connectionTimeout ||
-                e.type == DioExceptionType.receiveTimeout ||
-                e.type == DioExceptionType.sendTimeout ||
-                e.type == DioExceptionType.badResponse;
-          }
-          return false;
-        },
+        isTransient: _retryRead,
         maxAttempts: 4,
         delayFor: (i) => Duration(seconds: 1 << i), // 1s,2s,4s
       );
     } catch (_) {
       return false;
+    } finally {
+      dio.close();
     }
   }
 
@@ -146,11 +148,11 @@ class BotApiHttp {
   /// 新建会话。返回新会话；达到上限或名字为空 → 返回 null（服务端 400）。
   /// 网络异常同样返回 null（调用方 UI 统一提示）。
   Future<ChatSession?> createSession(String name) async {
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 12),
+    ));
     try {
-      final dio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 12),
-      ));
       final res = await dio.post('$_base/sessions',
           data: {'name': name},
           options: Options(
@@ -162,16 +164,18 @@ class BotApiHttp {
       return null;
     } catch (_) {
       return null;
+    } finally {
+      dio.close();
     }
   }
 
   /// 重命名会话。成功返回 true。
   Future<bool> renameSession(String sid, String name) async {
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 12),
+    ));
     try {
-      final dio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 12),
-      ));
       final res = await dio.post('$_base/sessions/$sid/rename',
           data: {'name': name},
           options: Options(
@@ -179,31 +183,35 @@ class BotApiHttp {
       return res.statusCode == 200;
     } catch (_) {
       return false;
+    } finally {
+      dio.close();
     }
   }
 
   /// 删除会话。成功返回 true。
   Future<bool> deleteSession(String sid) async {
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 12),
+      receiveTimeout: const Duration(seconds: 12),
+    ));
     try {
-      final dio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 12),
-        receiveTimeout: const Duration(seconds: 12),
-      ));
       final res = await dio.post('$_base/sessions/$sid/delete',
           options: Options(headers: _authHeaders));
       return res.statusCode == 200;
     } catch (_) {
       return false;
+    } finally {
+      dio.close();
     }
   }
 
   /// 发消息。返回 message_id；失败返回 null。
   Future<String?> sendMessage({String? text, List<String>? fileIds}) async {
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 30),
+    ));
     try {
-      final dio = Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 30),
-      ));
       final res = await dio.post('$_base/message',
           data: {
             if (text != null && text.isNotEmpty) 'text': text,
@@ -218,6 +226,8 @@ class BotApiHttp {
       return null;
     } catch (_) {
       return null;
+    } finally {
+      dio.close();
     }
   }
 
@@ -226,7 +236,12 @@ class BotApiHttp {
   Future<({UploadResult? result, String? error})> uploadFile(
       File file, String contentType,
       {void Function(int sent, int total)? onProgress}) async {
-    final size = await file.length();
+    final int size;
+    try {
+      size = await file.length();
+    } on FileSystemException {
+      return (result: null, error: '上传失败: 文件不存在或不可读');
+    }
     const threshold = 10 * 1024 * 1024; // 10MB
     if (size > threshold) {
       return _uploadChunked(file, contentType, size, onProgress);
@@ -265,7 +280,7 @@ class BotApiHttp {
       receiveTimeout: const Duration(minutes: 2),
     ));
     try {
-      final filename = file.path.split('/').last;
+      final filename = file.uri.pathSegments.last;
       // 瞬态重试：FormData 每次重建，避免复用已消费的 multipart 流。
       final res = await withRetry(
         () async {
@@ -312,9 +327,10 @@ class BotApiHttp {
       receiveTimeout: const Duration(minutes: 2),
     ));
     try {
-      final filename = file.path.split('/').last;
+      final filename = file.uri.pathSegments.last;
+      final random = Random.secure();
       final uploadId =
-          '${DateTime.now().millisecondsSinceEpoch}_${filename.hashCode.abs()}';
+          base64Url.encode(List.generate(18, (_) => random.nextInt(256)));
       final raf = await file.open();
       int offset = 0;
       try {
@@ -329,10 +345,7 @@ class BotApiHttp {
               dio, uploadId, offset, bytes, contentType, total, onProgress);
           if (r.error != null) return (result: null, error: r.error);
           final advanced = r.offset!;
-          if (advanced <= offset) {
-            return (result: null, error: '上传中断: 服务端进度未推进');
-          }
-          offset = advanced; // 以服务端 offset 推进,自愈字节漂移
+          offset = advanced;
         }
       } finally {
         await raf.close();
@@ -378,17 +391,19 @@ class BotApiHttp {
                   filename: 'chunk',
                   contentType: MediaType.parse(contentType)),
             }),
-            options: Options(headers: _authHeaders),
-            onSendProgress: (s, t) {
-              if (onProgress != null) onProgress(offset + s, total);
-            });
+            options: Options(headers: _authHeaders), onSendProgress: (s, t) {
+          onProgress?.call(offset + min(s, bytes.length), total);
+        });
         if (res.statusCode != 200) {
           return (offset: null, error: '块上传失败: HTTP ${res.statusCode}');
         }
         final serverOffset = (res.data is Map)
             ? ((res.data as Map)['offset'] as num?)?.toInt()
             : null;
-        final advanced = serverOffset ?? (offset + bytes.length);
+        final advanced = offset + bytes.length;
+        if (serverOffset != advanced) {
+          return (offset: null, error: '上传中断: 服务端分块进度异常,请重试');
+        }
         if (onProgress != null) onProgress(advanced, total);
         return (offset: advanced, error: null);
       } on DioException catch (e) {
@@ -447,13 +462,13 @@ class BotApiHttp {
 
   /// 拉历史。since/before 为整数 id（可空）。limit 默认 50（最近消息足够）。
   Future<HistoryResult> fetchHistory({int? since, int? before, int limit = 50}) async {
+    final dio = Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(seconds: 30),
+    ));
     try {
       return await withRetry<HistoryResult>(
         () async {
-          final dio = Dio(BaseOptions(
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 30),
-          ));
           final q = <String, dynamic>{'limit': limit};
           if (since != null) q['since'] = since;
           if (before != null) q['before'] = before;
@@ -480,27 +495,22 @@ class BotApiHttp {
             response: res,
           );
         },
-        isTransient: (e) {
-          if (e is DioException) {
-            return e.type == DioExceptionType.connectionError ||
-                e.type == DioExceptionType.connectionTimeout ||
-                e.type == DioExceptionType.receiveTimeout ||
-                e.type == DioExceptionType.sendTimeout ||
-                e.type == DioExceptionType.badResponse;
-          }
-          return false;
-        },
+        isTransient: _retryRead,
         maxAttempts: 4,
         delayFor: (i) => Duration(seconds: 1 << i),
       );
     } catch (_) {
       return const HistoryResult(messages: [], hasMore: false);
+    } finally {
+      dio.close();
     }
   }
 
   /// 规整下载 URL：服务端 file 事件的 url 可能是相对路径（如 /files/xxx），
   /// dio 无法解析 host 会 connectionError。相对路径拼 serverUrl 的 origin。
   String _resolveUrl(String url) => resolveMediaUrl(url, serverUrl);
+
+  static final _downloads = <String, Future<File?>>{};
 
   /// 下载媒体 URL（单次有效，带认证）。写入 attachments 目录，返回本地 File。
   /// 流式写入文件，避免一次性 bytes 把大文件读入内存 OOM/超 receiveTimeout。
@@ -511,6 +521,24 @@ class BotApiHttp {
   /// [onProgress]：`(received, total)`，total 为服务端可确定的文件总长，未知为 null。
   Future<File?> downloadByUrl(String url,
       {void Function(int received, int? total)? onProgress}) async {
+    final String absUrl;
+    try {
+      absUrl = _resolveUrl(url);
+    } catch (_) {
+      return null;
+    }
+    final key = sha256
+        .convert(utf8.encode(jsonEncode([_base, token, absUrl])))
+        .toString();
+    return _downloads.putIfAbsent(
+        key,
+        () => _download(key, absUrl, onProgress).whenComplete(() {
+              _downloads.remove(key);
+            }));
+  }
+
+  Future<File?> _download(
+      String key, String absUrl, void Function(int, int?)? onProgress) async {
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 15),
       sendTimeout: const Duration(seconds: 15),
@@ -520,14 +548,11 @@ class BotApiHttp {
       final dir = await getApplicationDocumentsDirectory();
       final cacheDir = Directory('${dir.path}/attachments');
       if (!await cacheDir.exists()) await cacheDir.create(recursive: true);
-      final absUrl = _resolveUrl(url);
-      final tail = Uri.parse(absUrl).pathSegments.isNotEmpty
-          ? Uri.parse(absUrl).pathSegments.last
-          : '';
-      final name = (tail.isEmpty
-              ? DateTime.now().millisecondsSinceEpoch.toString()
-              : tail)
-          .replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+      final segments = Uri.parse(absUrl).pathSegments;
+      final tail = segments.isEmpty ? '' : segments.last;
+      final extension =
+          RegExp(r'\.[a-zA-Z0-9]{1,16}$').firstMatch(tail)?.group(0);
+      final name = '$key${extension == '.part' ? '' : extension ?? ''}';
       final finalFile = File('${cacheDir.path}/$name');
       if (await finalFile.exists() && await finalFile.length() > 0) {
         return finalFile; // 已完整下载过
@@ -560,14 +585,30 @@ class BotApiHttp {
     // 首次下载时 .part 还不存在：length() 会抛 PathNotFoundException，旧实现
     // 因此让所有首次媒体下载都失败（被外层 catch 吞成 null）。
     final start = await part.exists() ? await part.length() : 0;
-    final headers = <String, String>{..._authHeaders};
-    if (start > 0) headers['Range'] = 'bytes=$start-';
-    Response<ResponseBody> res;
-    try {
-      res = await dio.get<ResponseBody>(absUrl,
-          options: Options(responseType: ResponseType.stream, headers: headers));
-    } on DioException {
-      rethrow; // 交给外层 withRetry 判定瞬态
+    var uri = Uri.parse(absUrl);
+    final origin = Uri.parse(_base).origin;
+    late Response<ResponseBody> res;
+    for (var hop = 0;; hop++) {
+      if (hop > 5 ||
+          !['https', 'http'].contains(uri.scheme) ||
+          uri.host.isEmpty) {
+        throw const FormatException('无效的媒体链接');
+      }
+      res = await dio.getUri<ResponseBody>(uri,
+          options: Options(
+            responseType: ResponseType.stream,
+            followRedirects: false,
+            validateStatus: (code) =>
+                code != null && (code < 400 || code == 416),
+            headers: {
+              if (uri.origin == origin) ..._authHeaders,
+              if (start > 0) 'Range': 'bytes=$start-',
+              'Accept-Encoding': 'identity',
+            },
+          ));
+      if (![301, 302, 303, 307, 308].contains(res.statusCode)) break;
+      await res.data?.stream.listen(null).cancel();
+      uri = uri.resolve(res.headers.value('location')!);
     }
 
     if (res.statusCode == 416) {
@@ -575,8 +616,9 @@ class BotApiHttp {
       final total =
           parseContentRangeTotal(res.headers.value('content-range'));
       await res.data?.stream.listen(null).cancel();
-      if (decideRange416(partLength: start, serverTotal: total) ==
-          PartRangeDecision.complete) {
+      if (start == 0) throw const FormatException('无效的 Range 响应');
+      // 比服务端总长还大的旧文件不能直接当成完整文件。
+      if (start == total) {
         await _renamePartToFinal(part, finalFile);
         return finalFile;
       }
@@ -603,24 +645,21 @@ class BotApiHttp {
       );
     }
 
-    // 期望总长：
-    // - 206：Content-Range 的 total 是真值；缺失时退化为 start + content-length；
-    // - 200：服务端忽略 Range 返回全量，content-length 就是总长（不是 start+它）。
-    int expectedTotal = 0;
-    bool totalKnown = false;
     final cl = int.tryParse(res.headers.value('content-length') ?? '');
+    var expectedTotal = cl;
     if (res.statusCode == 206) {
-      final cr = parseContentRangeTotal(res.headers.value('content-range'));
-      if (cr != null) {
-        expectedTotal = cr;
-        totalKnown = true;
-      } else if (cl != null) {
-        expectedTotal = start + cl;
-        totalKnown = true;
+      final range = RegExp(r'^bytes (\d+)-(\d+)/(\d+)$')
+          .firstMatch(res.headers.value('content-range') ?? '');
+      final end = int.tryParse(range?[2] ?? '') ?? -1;
+      expectedTotal = int.tryParse(range?[3] ?? '');
+      if (expectedTotal == null ||
+          int.tryParse(range![1]!) != start ||
+          end < start ||
+          end >= expectedTotal ||
+          (cl != null && cl != end - start + 1)) {
+        await res.data?.stream.listen(null).cancel();
+        throw const FormatException('媒体分段与请求不符');
       }
-    } else if (cl != null) {
-      expectedTotal = cl;
-      totalKnown = true;
     }
 
     // 服务端忽略 Range 返回 200 全量：openWrite(writeOnly) 已截断 .part 从头写。
@@ -629,27 +668,23 @@ class BotApiHttp {
         mode: append ? FileMode.writeOnlyAppend : FileMode.writeOnly);
     int received = 0;
     try {
-      await for (final chunk in res.data!.stream) {
-        sink.add(chunk);
+      await sink.addStream(res.data!.stream.map((chunk) {
         received += chunk.length;
-      }
-      await sink.flush();
+        onProgress?.call((append ? start : 0) + received, expectedTotal);
+        return chunk;
+      }));
     } finally {
       await sink.close();
     }
-    if (onProgress != null && (received > 0 || !totalKnown)) {
-      onProgress(start + received, totalKnown ? expectedTotal : null);
-    }
-
     final partLen = await part.length();
-    final done = totalKnown ? partLen >= expectedTotal : received > 0;
+    final done =
+        expectedTotal != null ? partLen == expectedTotal : received > 0;
     if (!done) {
       // 拿了部分字节但未达目标：保留 .part，抛瞬态类异常触发外层重试。
       throw DioException(
         requestOptions: res.requestOptions,
         type: DioExceptionType.receiveTimeout,
-        message:
-            '下载未完成 (len=$partLen, total=${totalKnown ? expectedTotal : "?"})',
+        message: '下载未完成 (len=$partLen, total=${expectedTotal ?? "?"})',
       );
     }
     await _renamePartToFinal(part, finalFile);

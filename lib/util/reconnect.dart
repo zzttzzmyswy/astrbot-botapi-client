@@ -4,7 +4,11 @@
 /// attempt = 已经失败并即将重试的次数(0 = 第一次失败后)。
 /// delay = baseMs * 2^attempt,封顶 maxMs。与 WS 现有 1s→2s→…→30s 一致。
 int reconnectDelayMs(int attempt, {required int baseMs, required int maxMs}) {
-  final raw = baseMs * (1 << attempt); // 2^attempt
+  var raw = baseMs;
+  for (var i = 0; i < attempt; i++) {
+    if (raw > maxMs ~/ 2) return maxMs;
+    raw *= 2;
+  }
   return raw > maxMs ? maxMs : raw;
 }
 

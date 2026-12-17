@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/botapi_event.dart';
 import '../models/message.dart';
+import '../models/history_row.dart';
 import '../models/account.dart';
 import '../models/chat_session.dart';
 import '../services/botapi_client.dart';
@@ -134,6 +135,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   bool _accountsLoaded = false;
   bool _sessionStoreLoaded = false;
   BotApiHttp? _http;
+  String? _visibleKey;
   final ActiveConnection _conn = ActiveConnection();
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   // 未连接时暂存的待发消息（文本/媒体 fileIds），connected 后 drain。
@@ -170,8 +172,9 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   }
 
   void _onAppResumed() {
+    final intent = _conn.intent;
     Future.delayed(const Duration(milliseconds: 600), () async {
-      if (!mounted) return;
+      if (!mounted || !_resumed || !_conn.isCurrent(intent)) return;
       if (state.connectionState == ConnState.connected) {
         // 流仍连：但可能「假活」（OS 后台冻结期间 SSE 静默、onDone 未触发、
         // 状态仍报 connected）。无条件合并一次历史，把冻结期间错过的文本捞回。
@@ -182,25 +185,51 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     });
   }
 
-  /// 拉服务端历史并合并入库（按 server_id 去重），刷新展示，并更新 SSE 游标。
-  /// 不动 SSE 流本身。用于回前台补漏（流仍连但可能假活）。
-  Future<void> _catchupHistory() async {
-    final acc = _currentAccount;
+  // v3.0.8 的 SSE 不回放历史。REST 返回最新一页，用 before 回溯到
+  // 本轮开始时的游标，取全后再合并，避免中途失败留下永久缺口。
+  Future<void> _catchupHistory({bool refresh = false}) async {
     final http = _http;
-    if (acc == null || http == null) return;
+    if (http == null || !mounted) return;
+    final intent = _conn.intent;
+    final key = _cacheKey;
     try {
-      final hist = await http.fetchHistory(since: 0);
-      await _cache.mergeHistory(hist.messages, accountId: _cacheKey);
-      final cursor = await _cache.maxServerId(_cacheKey);
-      _conn.client?.sinceCursor = cursor; // 供下次 SSE 重连用更准的游标
-      final total = await _cache.getMessageCount(accountId: _cacheKey);
-      final refreshed = await _cache.getMessages(
-          accountId: _cacheKey, limit: _pageSize);
-      _hasMoreHistory =
-          refreshed.length >= _pageSize && total > _pageSize;
-      if (mounted) _syncAccountState(messages: refreshed);
+      final since = refresh ? 0 : await _cache.maxServerId(key);
+      final rows = <HistoryRow>[];
+      int? before;
+      while (_conn.isCurrent(intent)) {
+        final page =
+            await http.fetchHistory(since: since, before: before, limit: 200);
+        if (!_conn.isCurrent(intent) || page.messages.isEmpty) return;
+        final first = page.messages.first.messageId;
+        if (before != null && first >= before) return;
+        rows.insertAll(0, page.messages);
+        if (!page.hasMore) break;
+        before = first;
+      }
+      if (!_conn.isCurrent(intent)) return;
+      await _cache.mergeHistory(rows, accountId: key);
+      final cursor = await _cache.maxServerId(key);
+      if (!_conn.isCurrent(intent)) return;
+      _conn.client?.sinceCursor = cursor;
+      final previous = state.messages;
+      final limit = previous.length > _pageSize ? previous.length : _pageSize;
+      final messages =
+          await _cache.getMessages(accountId: key, limit: limit + 1);
+      if (!_conn.isCurrent(intent) || !identical(previous, state.messages)) {
+        return;
+      }
+      _hasMoreHistory = messages.length > limit;
+      // 不让落库后的 uploading 恢复逻辑把正在上传的消息改成失败。
+      final uploads = {
+        for (final m in previous)
+          if (m.status == MessageStatus.uploading) m.createdAt: m
+      };
+      state = state.copyWith(messages: [
+        for (final m in messages.skip(_hasMoreHistory ? 1 : 0))
+          if (m.isFromMe) uploads[m.createdAt] ?? m else m,
+      ]);
     } catch (_) {
-      // 网络异常等：静默，下次再试。
+      // 网络异常等：下次再试。
     }
   }
 
@@ -215,23 +244,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   Future<void> _alignCheck() async {
     if (!mounted || !_resumed) return;
     if (state.connectionState != ConnState.connected) return;
-    final acc = _currentAccount;
-    final http = _http;
-    if (acc == null || http == null) return;
-    try {
-      final localMax = await _cache.maxServerId(_cacheKey);
-      final res = await http.fetchHistory(since: localMax);
-      if (res.messages.isEmpty) return; // 已对齐
-      await _cache.mergeHistory(res.messages, accountId: _cacheKey);
-      _conn.client?.sinceCursor = await _cache.maxServerId(_cacheKey);
-      final refreshed = await _cache.getMessages(
-          accountId: _cacheKey, limit: _pageSize);
-      _hasMoreHistory =
-          refreshed.length >= _pageSize;
-      if (mounted) _syncAccountState(messages: refreshed);
-    } catch (_) {
-      // 静默：下次 tick 再试。
-    }
+    await _catchupHistory();
   }
 
   // 本地消息时间戳：严格单调递增的毫秒值。
@@ -294,17 +307,22 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   /// 失败（网络异常等）→ 清空 sessions、回退默认会话、置 sessionsError，
   /// 防止旧账户的列表/当前会话泄漏到新账户（面板渲染别家数据、connect 打错会话）。
   Future<void> _loadAuthoritativeSessions(Account acc) async {
+    final intent = _conn.intent;
     try {
-      final fetched = await _http!.fetchSessions();
+      final fetched = await buildHttp(acc).fetchSessions();
+      if (!_conn.isCurrent(intent)) return;
       // 镜像过滤在 SessionStore.replaceAll 中集中处理（默认会话隐式，不持久化）。
       await _sessionStore.replaceAll(acc.id, fetched);
-      state = state.copyWith(sessions: fetched, sessionsError: null);
+
       var restored = await _sessionStore.getCurrent(acc.id) ?? kDefaultSessionId;
       // 服务端已无该会话（其它设备删除）→ 回退默认会话。
+      if (!_conn.isCurrent(intent)) return;
       final known = fetched.map((s) => s.id).toSet();
       if (!known.contains(restored)) restored = kDefaultSessionId;
-      state = state.copyWith(currentSessionId: restored);
+      state = state.copyWith(
+          currentSessionId: restored, sessions: fetched, sessionsError: null);
     } on SessionApiUnavailable {
+      if (!_conn.isCurrent(intent)) return;
       state = state.copyWith(
         sessions: const [ChatSession(id: kDefaultSessionId, name: '默认会话')],
         currentSessionId: kDefaultSessionId,
@@ -351,12 +369,22 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   }
 
   Future<void> connect() async {
+    if (!mounted) return;
     final intent = _conn.beginIntent();
-    _connectivitySub?.cancel();
-    _connectivitySub = null;
+    _replyCatchupTimer?.cancel();
+    _http = null;
+    final switching = _visibleKey != null && _visibleKey != _cacheKey;
+    if (switching) {
+      _visibleKey = null;
+      _playback?.stop();
+    }
+    state = state.copyWith(
+        connectionState: ConnState.connecting,
+        messages: switching ? const [] : null);
     _alignTimer?.cancel();
     _alignTimer = null;
-    await _conn.disposeCurrent(); // 顶部拆掉上一轮连接
+    await _conn.disposeCurrent();
+    if (!_conn.isCurrent(intent)) return;
     try {
       state = state.copyWith(
           errorMessage: null,
@@ -367,6 +395,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
       // 会话/账户切换或重连：作废断线期间暂存的待发消息与在途文本，防止
       // 队列在重连后被派发到「新会话」的 http（跨会话误发）。
       await _resetOutboundState();
+      if (!_conn.isCurrent(intent)) return;
       final acc = _currentAccount;
       if (acc == null) {
         // 无账户（含删掉最后一个账户）：清掉上一账户残留的消息与会话，
@@ -383,19 +412,31 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
       // 会话权威列表：先拉全量（fetchSessions 不需要 session_id），写镜像，
       // 恢复该账户当前会话 id，再以带 session_id 的 http 走 auth/history。
       await _ensureSessionStoreLoaded();
-      _http = buildHttp(acc);
+      if (!_conn.isCurrent(intent)) return;
       await _loadAuthoritativeSessions(acc);
       if (!_conn.isCurrent(intent)) return;
       // 关键：auth/history/stream 必须携带恢复后的当前会话 id。
       _http = buildHttp(acc, sessionId: state.currentSessionId);
 
-      final total = await _cache.getMessageCount(accountId: _cacheKey);
-      final history = await _cache.getMessages(
-          accountId: _cacheKey, limit: _pageSize);
+      final key = _cacheKey;
+      if (_visibleKey != null && _visibleKey != key) _playback?.stop();
+      _visibleKey = key;
+      final total = await _cache.getMessageCount(accountId: key);
+      final history =
+          await _cache.getMessages(accountId: key, limit: _pageSize);
+      if (!_conn.isCurrent(intent)) return;
       _hasMoreHistory = history.length >= _pageSize && total > _pageSize;
       _syncAccountState(messages: history);
       if (!_conn.isCurrent(intent)) return;
 
+      // 离线启动时鉴权就可能失败，必须在早退前监听网络恢复。
+      _connectivitySub ??= Connectivity().onConnectivityChanged.listen((results) {
+        if (mounted && _http != null &&
+            !results.contains(ConnectivityResult.none) &&
+            state.connectionState == ConnState.disconnected) {
+          connect();
+        }
+      });
       // 校验 token（带 transient 重试，克服冷启动 DNS 解析失败）
       final ok = await _http!.auth();
       if (!_conn.isCurrent(intent)) return;
@@ -406,25 +447,18 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
         return;
       }
 
-      final hist = await _http!.fetchHistory(since: 0);
+      await _catchupHistory(refresh: true);
       if (!_conn.isCurrent(intent)) return;
-      try {
-        await _cache.mergeHistory(hist.messages, accountId: _cacheKey);
-      } catch (_) {}
-      final cursor = await _cache.maxServerId(_cacheKey);
-      final refreshed = await _cache.getMessages(
-          accountId: _cacheKey, limit: _pageSize);
-      final newTotal = await _cache.getMessageCount(accountId: _cacheKey);
-      _hasMoreHistory =
-          refreshed.length >= _pageSize && newTotal > _pageSize;
+      final cursor = await _cache.maxServerId(key);
       if (!_conn.isCurrent(intent)) return;
-      _syncAccountState(messages: refreshed);
-
-      // 接管前再清理一次：防兄弟轮在 isCurrent 校验与 install 之间装了连接。
-      await _conn.disposeCurrent();
-      if (!_conn.isCurrent(intent)) return;
+      var connectedOnce = false;
       final client = buildClient(acc, sessionId: state.currentSessionId);
       final stateSub = client.state.listen((s) {
+        if (!_conn.isCurrent(intent) || key != _cacheKey) return;
+        if (s == ConnState.connected) {
+          if (connectedOnce) _catchupHistory();
+          connectedOnce = true;
+        }
         if (s == ConnState.disconnected || s == ConnState.reconnecting) {
           _flushInterruptedStream();
         }
@@ -434,25 +468,28 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
           final pending = List<_PendingSend>.from(_pendingQueue);
           _pendingQueue.clear();
           for (final p in pending) {
-            _dispatchPending(p);
+            if (p.partitionKey == key) {
+              _dispatchPending(p);
+            } else {
+              _cache.setOutboundStatus(
+                  p.partitionKey, p.createdAt, MessageStatus.error);
+            }
           }
         }
       });
-      final eventSub = client.events.listen(_handleEvent);
+      final eventSub = client.events.listen((event) {
+        if (_conn.isCurrent(intent) && key == _cacheKey) _handleEvent(event);
+      });
       await _conn.install(
           client: client, eventSub: eventSub, stateSub: stateSub);
+      if (!_conn.isCurrent(intent)) return;
       await client.connect(sinceCursor: cursor);
+      if (!_conn.isCurrent(intent)) return;
       _startAlignCheck();
-
-      _connectivitySub =
-          Connectivity().onConnectivityChanged.listen((results) {
-        if (!results.contains(ConnectivityResult.none) &&
-            state.connectionState == ConnState.disconnected) {
-          connect();
-        }
-      });
     } catch (e) {
-      state = state.copyWith(errorMessage: '连接失败: $e');
+      if (!_conn.isCurrent(intent)) return;
+      state = state.copyWith(
+          connectionState: ConnState.disconnected, errorMessage: '连接失败: $e');
     }
   }
 
@@ -465,30 +502,14 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     }
   }
 
-  /// 会话/账户切换或重连时作废断线期间暂存的消息。
-  ///
-  /// 队列里的消息是「断开时插入旧会话分区 + 排队」的，重连后 http 已被换成
-  /// 新会话，直接 drain 会把文本发给错误会话，且旧分区行将永远停在 pending。
-  /// 故：对每条待发消息，在 state.messages 里按 createdAt 匹配 isFromMe 行并
-  /// 置 error（+ 落库到该消息排队时的分区——此时 currentSessionId 可能已被
-  /// 切换，故用 _PendingSend 里记录的 partitionKey 而非 _cacheKey），再清空
-  /// 队列。用户看到「发送失败」可重试。
   Future<void> _resetOutboundState() async {
-    if (_pendingQueue.isNotEmpty) {
-      final pending = List<_PendingSend>.from(_pendingQueue);
-      _pendingQueue.clear();
-      for (final p in pending) {
-        final msgs = _markOutboundError(state.messages, p.createdAt);
-        state = state.copyWith(messages: msgs);
-        for (final m in msgs) {
-          if (m.createdAt == p.createdAt && m.isFromMe) {
-            await _cache.upsert(m, accountId: p.partitionKey);
-          }
-        }
-      }
-    }
-    // 断开/切换期间仍挂在 in-flight 的文本：无 SSE 事件可关联，作废掉。
+    final pending = List.of(_pendingQueue);
+    _pendingQueue.clear();
     _inflightTextCreatedAt = null;
+    for (final p in pending) {
+      await _cache.setOutboundStatus(
+          p.partitionKey, p.createdAt, MessageStatus.error);
+    }
   }
 
   void sendText(String text) {
@@ -507,13 +528,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
 
   void _doSendText({required int createdAt, String? text, List<String>? fileIds}) {
     final http = _http;
-    if (http == null) {
-      _pendingQueue.add(_PendingSend(
-          createdAt: createdAt, text: text, fileIds: fileIds, partitionKey: _cacheKey));
-      return;
-    }
-    final conn = state.connectionState;
-    if (conn != ConnState.connected) {
+    if (http == null || state.connectionState != ConnState.connected) {
       _pendingQueue.add(_PendingSend(
           createdAt: createdAt, text: text, fileIds: fileIds, partitionKey: _cacheKey));
       return;
@@ -522,40 +537,24 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     // 回调异步返回时会话可能已切换，落库须写回发送时的分区。
     final partitionKey = _cacheKey;
     http.sendMessage(text: text, fileIds: fileIds).then((mid) {
-      if (!mounted) return;
-      if (mid == null) {
-        // 发送失败：标记 error（可重发）
-        final msgs = _markOutboundError(state.messages, createdAt);
-        state = state.copyWith(messages: msgs, errorMessage: '发送失败');
-        for (final m in msgs) {
-          if (m.createdAt == createdAt && m.isFromMe) {
-            _cache.upsert(m, accountId: partitionKey);
-          }
-        }
-      } else {
-        // 成功：标 sent，并落库（旧实现只改内存，库里一直是 pending，
-        // 重启/切会话后重新读出的消息状态与实际不符）。
-        final msgs = state.messages
-            .map((m) => (m.createdAt == createdAt && m.isFromMe)
-                ? m.copyWith(status: MessageStatus.sent)
-                : m)
-            .toList();
-        state = state.copyWith(messages: msgs);
-        for (final m in msgs) {
-          if (m.createdAt == createdAt && m.isFromMe) {
-            _cache.upsert(m, accountId: partitionKey);
-          }
-        }
-        // 用户文本消息贴 server_id 在下次 connect 的 history 合并时完成。
-        if (text != null) _inflightTextCreatedAt = null;
-      }
+      final status = mid == null ? MessageStatus.error : MessageStatus.sent;
+      _cache.setOutboundStatus(partitionKey, createdAt, status);
+      if (!mounted || _cacheKey != partitionKey) return;
+      if (_inflightTextCreatedAt == createdAt) _inflightTextCreatedAt = null;
+      final msgs = [...state.messages];
+      final i = msgs.indexWhere((m) => m.isFromMe && m.createdAt == createdAt);
+      if (i < 0 || msgs[i].serverId != null) return;
+      msgs[i] = msgs[i].copyWith(status: status);
+      state = state.copyWith(
+          messages: msgs,
+          errorMessage: mid == null ? '发送失败' : state.errorMessage);
     });
   }
 
   Future<void> retryTextSend(int createdAt) async {
     final idx = state.messages
         .indexWhere((m) => m.createdAt == createdAt && m.isFromMe);
-    if (idx < 0) return;
+    if (idx < 0 || state.messages[idx].status != MessageStatus.error) return;
     final text = state.messages[idx].content;
     if (text == null || text.isEmpty) return;
     state = state.copyWith(messages: _setMessagePending(state.messages, createdAt));
@@ -581,6 +580,8 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   }
 
   void updateUploadProgress(int createdAt, double progress) {
+    if (!mounted) return;
+    if (_visibleKey != _cacheKey) return;
     final msgs = [...state.messages];
     for (int i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].createdAt == createdAt && msgs[i].isFromMe) {
@@ -603,19 +604,23 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
 
   /// 上传完成 → 发 message(file_ids)。
   void finalizeMediaSend(int createdAt, String fileId, String msgType) {
+    if (_visibleKey != _cacheKey) return;
     final msgs = [...state.messages];
     for (int i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].createdAt == createdAt && msgs[i].isFromMe) {
-        msgs[i] = msgs[i].copyWith(status: MessageStatus.sent, uploadProgress: null);
+        if (msgs[i].status != MessageStatus.uploading) return;
+        msgs[i] = msgs[i]
+            .copyWith(status: MessageStatus.pending, uploadProgress: null);
         state = state.copyWith(messages: msgs);
-        _cache.upsert(msgs[i], accountId: _cacheKey);
-        break;
+        _cache.setOutboundStatus(_cacheKey, createdAt, MessageStatus.pending);
+        _doSendText(createdAt: createdAt, text: null, fileIds: [fileId]);
+        return;
       }
     }
-    _doSendText(createdAt: createdAt, text: null, fileIds: [fileId]);
   }
 
   void failMediaUpload(int createdAt) {
+    if (_visibleKey != _cacheKey) return;
     final msgs = [...state.messages];
     for (int i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].createdAt == createdAt && msgs[i].isFromMe) {
@@ -631,7 +636,14 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
       int createdAt, String msgType, String? localPath, String? content) async {
     if (localPath == null || localPath.isEmpty) return;
     final file = File(localPath);
-    if (!await file.exists()) return;
+    if (!await file.exists() || !mounted) return;
+    if (!state.messages.any((m) =>
+        m.isFromMe &&
+        m.createdAt == createdAt &&
+        m.status == MessageStatus.error)) {
+      return;
+    }
+    if (_visibleKey != _cacheKey) return;
     final msgs = [...state.messages];
     for (int i = msgs.length - 1; i >= 0; i--) {
       if (msgs[i].createdAt == createdAt && msgs[i].isFromMe) {
@@ -668,6 +680,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   // ── 事件处理 ──
 
   Future<void> _handleEvent(BotApiEvent event) async {
+    final intent = _conn.intent;
     final now = _nextTs();
 
     if (event.isPing) return;
@@ -683,6 +696,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
       if (event.code == 'SESSION_KICKED') {
         // 管理员强制断开：停止自动重连，等用户检查/重连。
         await _conn.disposeCurrent();
+        if (!_conn.isCurrent(intent)) return;
         state = state.copyWith(
             connectionState: ConnState.disconnected,
             errorMessage: event.message ?? '会话已被管理员断开');
@@ -721,7 +735,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
         );
         // 仅当 DB 真正插入才入内存列表,避免重复处理致双行(与 _commitBotText 一致)。
         final inserted = await _cache.upsertBotText(msg, accountId: _cacheKey);
-        if (inserted) {
+        if (inserted && _conn.isCurrent(intent)) {
           state = state.copyWith(messages: [...state.messages, msg]);
         }
         return;
@@ -774,8 +788,9 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     state = state.copyWith(messages: [...state.messages, placeholder]);
     _cache.upsert(placeholder, accountId: _cacheKey);
     if (url != null && url.isNotEmpty) {
+      final intent = _conn.intent;
       final localPath = await _downloadMedia(url);
-      if (localPath != null && mounted) {
+      if (localPath != null && _conn.isCurrent(intent)) {
         final msgs = [...state.messages];
         for (int i = msgs.length - 1; i >= 0; i--) {
           if (!msgs[i].isFromMe &&
@@ -803,21 +818,11 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     return f?.path;
   }
 
-  /// 按需下载（点击时调用）。去重：同 URL 同时只下载一次。
-  /// 下载成功后更新 state 和 DB 的 localPath。
+  /// 自动及手动下载共用 HTTP 层的同资源请求，回写仅限发起时的会话。
   Future<String?> downloadMedia(String url) async {
-    if (_inflightDownloads.containsKey(url)) return _inflightDownloads[url]!;
-    final fut = _doDownloadAndPersist(url);
-    _inflightDownloads[url] = fut;
-    fut.whenComplete(() => _inflightDownloads.remove(url));
-    return fut;
-  }
-
-  final Map<String, Future<String?>> _inflightDownloads = {};
-
-  Future<String?> _doDownloadAndPersist(String url) async {
+    final intent = _conn.intent;
     final path = await _downloadMedia(url);
-    if (path == null || !mounted) return path;
+    if (path == null || !_conn.isCurrent(intent)) return null;
     final msgs = [...state.messages];
     for (int i = 0; i < msgs.length; i++) {
       if (msgs[i].attachmentId == url && (msgs[i].localPath ?? '').isEmpty) {
@@ -833,7 +838,11 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   Future<void> _commitBotText(String full, int now) async {
     // 先把本轮积累的思考落库为独立思考消息(与历史回放一致),再落答案。
     final thinking = state.streamingThinking;
-    var list = [...state.messages];
+    final intent = _conn.intent;
+    final key = _cacheKey;
+    // 当前段已结束。先清空缓冲，再等数据库，保留随后到达的 delta。
+    state = state.copyWith(streamingText: null, streamingThinking: null);
+    final added = <LocalMessage>[];
     if (thinking != null && thinking.isNotEmpty) {
       final thinkMsg = LocalMessage(
         msgType: 'thinking',
@@ -842,17 +851,10 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
         status: MessageStatus.sent,
         createdAt: now,
       );
-      final tInserted = await _cache.upsertBotText(thinkMsg, accountId: _cacheKey);
-      if (tInserted) list.add(thinkMsg);
+      final tInserted = await _cache.upsertBotText(thinkMsg, accountId: key);
+      if (!_conn.isCurrent(intent)) return;
+      if (tInserted) added.add(thinkMsg);
     }
-    // 清除被本轮完整回复覆盖的中断占位行:熄屏假中断时 _flushInterruptedStream
-    // 落库的半截占位行,在 SSE 续传/重连拿到完整 final 后应被替换,避免
-    // 「中断半截 + 完整」并存(占位半截是完整回复的前缀,见 interrupted_marker)。
-    list = list
-        .where((m) => !(m.msgType == 'text' &&
-            !m.isFromMe &&
-            interruptedPlaceholderCoveredBy(m.content, full)))
-        .toList();
     final botMsg = LocalMessage(
       msgType: 'text',
       content: full,
@@ -863,16 +865,20 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     // 仅当 DB 真正插入(非重复)才入内存列表:upsertBotText 已按内容+5min 窗去重,
     // 若本回合已 commit 过(如 final 被重复处理),此处不再追加,使内存与 DB 一致,
     // 避免 UI 出现「两条一模一样→2s 历史刷新回一条」的闪烁。
-    final inserted = await _cache.upsertBotText(botMsg, accountId: _cacheKey);
-    if (inserted) list.add(botMsg);
-    // DB 端兜底清理:本列表之外的占位行(如别处落库、或本回合之前残留)。
-    await _cache.reconcileInterruptedPlaceholders(accountId: _cacheKey);
-    state = state.copyWith(
-      messages: list,
-      streamingText: null,
-      streamingThinking: null,
-    );
-    _inflightTextCreatedAt = null;
+    final inserted = await _cache.upsertBotText(botMsg, accountId: key);
+    if (inserted) added.add(botMsg);
+    await _cache.reconcileInterruptedPlaceholders(accountId: key);
+    if (!_conn.isCurrent(intent)) return;
+    final list = state.messages
+        .where((m) => !(m.msgType == 'text' &&
+            !m.isFromMe &&
+            interruptedPlaceholderCoveredBy(m.content, full)))
+        .toList();
+    for (final m in added) {
+      final index = list.lastIndexWhere((old) => old.createdAt <= now);
+      list.insert(index + 1, m);
+    }
+    state = state.copyWith(messages: list);
     // 收到 bot 回复 → 触发增量对齐,把触发此回复的用户消息(从其它设备发出,
     // SSE 不回显)尽快同步过来。
     _scheduleReplyCatchup();
@@ -881,27 +887,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
   /// 去抖：2s 内多次回复只对齐一次。
   void _scheduleReplyCatchup() {
     _replyCatchupTimer?.cancel();
-    _replyCatchupTimer = Timer(const Duration(seconds: 2), _catchupAfterReply);
-  }
-
-  /// 回复后增量对齐（不依赖 _resumed,因为回复刚到说明连接活着）。
-  Future<void> _catchupAfterReply() async {
-    if (!mounted) return;
-    final acc = _currentAccount;
-    final http = _http;
-    if (acc == null || http == null) return;
-    try {
-      final localMax = await _cache.maxServerId(_cacheKey);
-      final res = await http.fetchHistory(since: localMax);
-      if (res.messages.isEmpty) return;
-      await _cache.mergeHistory(res.messages, accountId: _cacheKey);
-      _conn.client?.sinceCursor = await _cache.maxServerId(_cacheKey);
-      final refreshed = await _cache.getMessages(
-          accountId: _cacheKey, limit: _pageSize);
-      _hasMoreHistory =
-          refreshed.length >= _pageSize;
-      if (mounted) _syncAccountState(messages: refreshed);
-    } catch (_) {}
+    _replyCatchupTimer = Timer(const Duration(seconds: 2), _catchupHistory);
   }
 
   void _flushInterruptedStream() {
@@ -1003,6 +989,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     } else {
       await _sessionStore.setCurrent(acc.id, sid);
     }
+    if (!mounted || acc.id != _currentAccount?.id) return;
     state = state.copyWith(currentSessionId: sid, sessionsError: null);
     await connect();
   }
@@ -1013,10 +1000,11 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     final http = _http;
     if (acc == null || http == null) return null;
     final s = await http.createSession(name);
-    if (s == null) return null;
+    if (s == null || !mounted || acc.id != _currentAccount?.id) return null;
     await _ensureSessionStoreLoaded();
     final list = [...state.sessions, s];
     await _sessionStore.replaceAll(acc.id, list);
+    if (!mounted || acc.id != _currentAccount?.id) return null;
     state = state.copyWith(sessions: list, sessionsError: null);
     return s;
   }
@@ -1030,6 +1018,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     if (!ok) return false;
     await _ensureSessionStoreLoaded();
     await _sessionStore.rename(acc.id, sid, name);
+    if (!mounted || acc.id != _currentAccount?.id) return true;
     state = state.copyWith(
       sessions: state.sessions
           .map((s) => s.id == sid ? s.copyWith(name: name) : s)
@@ -1048,6 +1037,8 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     if (!ok) return false;
     await _ensureSessionStoreLoaded();
     await _sessionStore.delete(acc.id, sid);
+    await _cache.clearSession('${acc.id}:$sid');
+    if (!mounted || acc.id != _currentAccount?.id) return true;
     state = state.copyWith(
       sessions: state.sessions.where((s) => s.id != sid).toList(),
       sessionsError: null,
@@ -1066,9 +1057,11 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
     if (!_hasMoreHistory) return false;
     final acc = _currentAccount;
     if (acc == null) return false;
+    final intent = _conn.intent;
     final currentCount = state.messages.length;
     final older = await _cache.getMessages(
         accountId: _cacheKey, limit: _pageSize, offset: currentCount);
+    if (!_conn.isCurrent(intent)) return false;
     if (older.isEmpty) {
       _hasMoreHistory = false;
       return false;
@@ -1110,6 +1103,7 @@ class ChatNotifier extends StateNotifier<ChatState> with WidgetsBindingObserver 
 
   @override
   void dispose() {
+    _conn.beginIntent();
     WidgetsBinding.instance.removeObserver(this);
     _connectivitySub?.cancel();
     _alignTimer?.cancel();
