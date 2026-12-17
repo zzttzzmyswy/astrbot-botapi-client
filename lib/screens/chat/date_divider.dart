@@ -24,7 +24,7 @@ class DateDivider extends StatelessWidget {
           ),
         );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(40, 8, 40, 16),
+      padding: const EdgeInsets.fromLTRB(56, 6, 56, 20),
       child: Row(children: [
         line(true),
         Padding(
@@ -34,7 +34,7 @@ class DateDivider extends StatelessWidget {
                   fontSize: 12,
                   color: c.textTertiary,
                   fontWeight: FontWeight.w500,
-                  letterSpacing: 0.4)),
+                  letterSpacing: 0.6)),
         ),
         line(false),
       ]),

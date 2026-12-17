@@ -57,7 +57,7 @@ void main() {
     test('对照：旧逻辑 cur+content 会翻倍', () {
       // 显式证明被替换的旧逻辑确实翻倍，锁住回归。
       var s = '明白，仅分析不操作。';
-      final oldLogic = s + '明白，仅分析不操作。';
+      final oldLogic = '$s明白，仅分析不操作。';
       expect(oldLogic, '明白，仅分析不操作。明白，仅分析不操作。');
       expect(accumulateStreamText(s, _segmentEnd('明白，仅分析不操作。')),
           '明白，仅分析不操作。'); // 新逻辑不翻倍

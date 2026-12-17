@@ -42,7 +42,7 @@ void main() {
   group('upsertBotText 返回是否插入', () {
     test('首次插入 true,重复 false', () async {
       final cache = CacheService();
-      final t = 1700000000000;
+      const t = 1700000000000;
       expect(await cache.upsertBotText(_botText('答案', t), accountId: 'a'), isTrue);
       expect(await cache.upsertBotText(_botText('答案', t + 1000), accountId: 'a'), isFalse);
       expect((await cache.getMessages(accountId: 'a')).length, 1);
@@ -55,7 +55,7 @@ void main() {
       const acc = 'a';
       await cache.upsertBotText(_botText('答案', 1700000000000), accountId: acc);
       await cache.mergeHistory([
-        HistoryRow(messageId: 101, role: 'assistant', type: 'text', content: '答案', timestamp: 1700000000)
+        const HistoryRow(messageId: 101, role: 'assistant', type: 'text', content: '答案', timestamp: 1700000000)
       ], accountId: acc);
       expect((await cache.getMessages(accountId: acc)).length, 1);
     });
@@ -65,7 +65,7 @@ void main() {
       const acc = 'a';
       await cache.upsertBotText(_botText('答案', 1700000000000), accountId: acc);
       await cache.mergeHistory([
-        HistoryRow(messageId: 101, role: 'assistant', type: 'text', content: '答案', timestamp: 1700000000 + 600)
+        const HistoryRow(messageId: 101, role: 'assistant', type: 'text', content: '答案', timestamp: 1700000000 + 600)
       ], accountId: acc);
       final msgs = await cache.getMessages(accountId: acc);
       expect(msgs.length, 1, reason: '去时间窗后按内容+角色匹配,时钟偏差不再插重复行');
@@ -77,7 +77,7 @@ void main() {
       const acc = 'a';
       await cache.upsertBotText(_botText('答案一', 1700000000000), accountId: acc);
       await cache.mergeHistory([
-        HistoryRow(messageId: 101, role: 'assistant', type: 'text', content: '答案二', timestamp: 1700000000)
+        const HistoryRow(messageId: 101, role: 'assistant', type: 'text', content: '答案二', timestamp: 1700000000)
       ], accountId: acc);
       expect((await cache.getMessages(accountId: acc)).length, 2);
     });
@@ -87,7 +87,7 @@ void main() {
     test('第二次 upsertBotText 返回 false,调用方不入列 → 仅 1 条', () async {
       final cache = CacheService();
       const acc = 'a';
-      final t = 1700000000000;
+      const t = 1700000000000;
       // 第一次 commit:插入,入列
       final i1 = await cache.upsertBotText(_botText('答案', t), accountId: acc);
       final list = <LocalMessage>[];

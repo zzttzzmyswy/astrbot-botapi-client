@@ -39,9 +39,11 @@ class MessageBubble extends ConsumerWidget {
     final isMe = m.isFromMe;
     final type = m.msgType;
     final text = m.content ?? '';
-    final fg = isMe ? c.bubbleMineText : c.bubbleOtherText;
+    final fg = isMe && m.status != MessageStatus.error
+        ? c.bubbleMineText
+        : c.bubbleOtherText;
     // 我方气泡收窄，给对方（多为长 Markdown 回复）留足宽度。
-    final bw = isMe ? maxWidth * 0.84 : maxWidth;
+    final bw = isMe ? maxWidth * 0.88 : maxWidth;
 
     bool bare = false; // 图片不套气泡底
     Widget body;
@@ -63,9 +65,8 @@ class MessageBubble extends ConsumerWidget {
         body = errored
             ? TextBodyError(
                 content: text,
-                onRetry: () => ref
-                    .read(chatProvider.notifier)
-                    .retryTextSend(m.createdAt))
+                onRetry: () =>
+                    ref.read(chatProvider.notifier).retryTextSend(m.createdAt))
             : mdText(text, fg, isDark, mine: isMe);
     }
 
@@ -83,9 +84,8 @@ class MessageBubble extends ConsumerWidget {
             topLeft: groupedWithPrev ? small : big,
             bottomLeft: small);
 
-    // 仅文本失败态换成错误底色；媒体失败态由各自组件在气泡内提示。
-    final errored = m.status == MessageStatus.error &&
-        !const {'image', 'voice', 'record', 'audio', 'file'}.contains(type);
+    // 失败时用浅错误底，重试提示只在正文显示。
+    final errored = m.status == MessageStatus.error;
     final Widget bubble = bare
         ? body
         : DecoratedBox(
@@ -110,7 +110,7 @@ class MessageBubble extends ConsumerWidget {
                   : AppShadows.bubble(isDark),
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: body,
             ),
           );
@@ -118,9 +118,9 @@ class MessageBubble extends ConsumerWidget {
     final showMeta = !groupedWithNext && m.createdAt > 0;
     return Padding(
       padding: EdgeInsets.only(
-          left: AppSpacing.md,
-          right: AppSpacing.md,
-          bottom: groupedWithNext ? 3 : 12),
+          left: AppSpacing.lg,
+          right: AppSpacing.lg,
+          bottom: groupedWithNext ? 5 : 16),
       child: Column(
         crossAxisAlignment:
             isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -149,24 +149,24 @@ class _Meta extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = TextStyle(fontSize: 11, height: 1.2, color: c.textTertiary);
+    final style = TextStyle(fontSize: 12, height: 1.3, color: c.textTertiary);
     Widget? status;
     if (m.isFromMe) {
       switch (m.status) {
         case MessageStatus.pending:
           // 已落库到服务端（有 server_id）的必然已送达，不显示「发送中」。
           status = m.serverId != null
-              ? Icon(Icons.done_rounded, size: 13, color: c.textTertiary)
+              ? Icon(Icons.done_rounded, size: 15, color: c.primary)
               : Icon(Icons.schedule_rounded, size: 12, color: c.textTertiary);
           break;
         case MessageStatus.uploading:
           status = null;
           break;
         case MessageStatus.sent:
-          status = Icon(Icons.done_rounded, size: 13, color: c.textTertiary);
+          status = Icon(Icons.done_rounded, size: 15, color: c.primary);
           break;
         case MessageStatus.error:
-          status = Text('发送失败', style: style.copyWith(color: c.error));
+          status = null;
           break;
       }
     }

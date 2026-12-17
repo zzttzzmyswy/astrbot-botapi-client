@@ -151,7 +151,7 @@ void main() {
           accountId: acc);
       // 回前台 connect() 全量拉历史,服务端有完整回复
       await cache.mergeHistory([
-        HistoryRow(
+        const HistoryRow(
             messageId: 101,
             role: 'assistant',
             type: 'text',
@@ -170,7 +170,7 @@ void main() {
       await cache.upsertBotText(
           _botText('半截$kInterruptedSuffix', 1700000000000), accountId: acc);
       await cache.mergeHistory([
-        HistoryRow(
+        const HistoryRow(
             messageId: 101,
             role: 'assistant',
             type: 'text',

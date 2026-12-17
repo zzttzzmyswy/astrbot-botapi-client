@@ -12,8 +12,8 @@ import 'package:astrbot_app/models/chat_session.dart';
 import 'package:astrbot_app/models/message.dart';
 
 void main() {
-  ChatState base() => ChatState(
-        messages: const [],
+  ChatState base() => const ChatState(
+        messages: [],
         streamingText: '段一',
         streamingThinking: '思考一',
         errorMessage: '旧错误',
@@ -21,7 +21,7 @@ void main() {
 
   group('streamingText', () {
     test('不传 → 保留旧值', () {
-      final s = base().copyWith(messages: [LocalMessage(msgType: 'text', isFromMe: true, createdAt: 1)]);
+      final s = base().copyWith(messages: [const LocalMessage(msgType: 'text', isFromMe: true, createdAt: 1)]);
       expect(s.streamingText, '段一');
     });
     test('传 null → 清空', () {
@@ -61,7 +61,7 @@ void main() {
         () {
       // 模拟 _handleEvent isToolStatus 分支:已累积段一文本与思考,工具调用事件落库。
       final before = base(); // streamingText='段一', streamingThinking='思考一'
-      final toolMsg = LocalMessage(
+      const toolMsg = LocalMessage(
           msgType: 'tool_status', isFromMe: false, status: MessageStatus.sent, createdAt: 2);
       final after = before.copyWith(messages: [...before.messages, toolMsg]);
       expect(after.streamingText, '段一', reason: '工具调用不应清空已累积文本段');
@@ -99,8 +99,8 @@ void main() {
 
   group('currentSessionName', () {
     test('匹配会话列表中的名称', () {
-      final s = ChatState(
-        sessions: const [
+      const s = ChatState(
+        sessions: [
           ChatSession(id: 'default', name: '默认会话'),
           ChatSession(id: 'abc', name: '工作'),
         ],
@@ -109,19 +109,19 @@ void main() {
       expect(s.currentSessionName, '工作');
     });
     test('currentSessionId 不在列表 → 回退默认会话', () {
-      final s = ChatState(
-        sessions: const [ChatSession(id: 'abc', name: '工作')],
+      const s = ChatState(
+        sessions: [ChatSession(id: 'abc', name: '工作')],
         currentSessionId: 'nope',
       );
       expect(s.currentSessionName, '默认会话');
     });
     test('降级态（空 sessions）→ 默认会话', () {
-      final s = ChatState(currentSessionId: 'default');
+      const s = ChatState(currentSessionId: 'default');
       expect(s.currentSessionName, '默认会话');
     });
     test('默认会话被服务端改名后显示自定义名(按 id 匹配)', () {
-      final s = ChatState(
-        sessions: const [ChatSession(id: 'default', name: '自定义默认')],
+      const s = ChatState(
+        sessions: [ChatSession(id: 'default', name: '自定义默认')],
         currentSessionId: 'default',
       );
       expect(s.currentSessionName, '自定义默认');

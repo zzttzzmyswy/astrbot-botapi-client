@@ -30,20 +30,20 @@ final LruCache<String, Widget> _mdCache = LruCache(maxSize: 32);
 md.MarkdownStyleSheet mdStyleSheet(Color fg, bool isDark, {bool mine = false}) {
   final c = AppColors.forDark(isDark);
   final inlineCodeBg =
-      mine ? Colors.white.withValues(alpha: 0.18) : c.surfaceMuted;
+      mine ? Colors.black.withValues(alpha: 0.15) : c.surfaceMuted;
   final link = mine ? fg : c.link;
   final accent = mine ? fg.withValues(alpha: 0.6) : c.primary;
-  final body = TextStyle(color: fg, fontSize: 15.5, height: 1.55);
+  final body = AppText.body.copyWith(color: fg);
   return md.MarkdownStyleSheet(
     p: body,
     pPadding: EdgeInsets.zero,
-    blockSpacing: 10,
+    blockSpacing: 12,
     h1: TextStyle(
-        color: fg, fontSize: 21, height: 1.35, fontWeight: FontWeight.w700),
+        color: fg, fontSize: 23, height: 1.35, fontWeight: FontWeight.w700),
     h2: TextStyle(
-        color: fg, fontSize: 19, height: 1.35, fontWeight: FontWeight.w700),
+        color: fg, fontSize: 20, height: 1.35, fontWeight: FontWeight.w700),
     h3: TextStyle(
-        color: fg, fontSize: 17, height: 1.4, fontWeight: FontWeight.w700),
+        color: fg, fontSize: 18, height: 1.4, fontWeight: FontWeight.w700),
     h4: TextStyle(
         color: fg, fontSize: 16, height: 1.4, fontWeight: FontWeight.w600),
     h5: TextStyle(
@@ -69,32 +69,32 @@ md.MarkdownStyleSheet mdStyleSheet(Color fg, bool isDark, {bool mine = false}) {
     codeblockPadding: EdgeInsets.zero,
     blockquoteDecoration: BoxDecoration(
       color: mine
-          ? Colors.white.withValues(alpha: 0.10)
+          ? Colors.black.withValues(alpha: 0.08)
           : c.primary.withValues(alpha: isDark ? 0.10 : 0.06),
       border: Border(left: BorderSide(color: accent, width: 3)),
     ),
-    blockquotePadding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+    blockquotePadding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
     blockquote: body.copyWith(color: fg.withValues(alpha: 0.9)),
     tableBorder: TableBorder.all(
         color: mine ? fg.withValues(alpha: 0.25) : c.border, width: 0.8),
-    tableHead:
-        TextStyle(color: fg, fontWeight: FontWeight.w600, fontSize: 14),
+    tableHead: TextStyle(
+        color: mine ? fg : c.primary,
+        fontWeight: FontWeight.w700,
+        fontSize: 14),
     tableHeadAlign: TextAlign.left,
     tableBody: TextStyle(color: fg, fontSize: 14, height: 1.4),
     tableCellsDecoration: BoxDecoration(
-        color: mine ? Colors.white.withValues(alpha: 0.06) : c.codeBg),
-    tableCellsPadding:
-        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        color: mine ? Colors.black.withValues(alpha: 0.08) : c.codeBg),
+    tableCellsPadding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
     horizontalRuleDecoration: BoxDecoration(
         border: Border(
             top: BorderSide(
-                color: mine ? fg.withValues(alpha: 0.3) : c.border,
-                width: 1))),
+                color: mine ? fg.withValues(alpha: 0.3) : c.border, width: 1))),
     strong: TextStyle(color: fg, fontWeight: FontWeight.w700),
     em: TextStyle(color: fg, fontStyle: FontStyle.italic),
     del: TextStyle(color: fg, decoration: TextDecoration.lineThrough),
-    listBullet: TextStyle(color: accent, fontSize: 15.5, height: 1.55),
-    listIndent: 20,
+    listBullet: TextStyle(color: accent, fontSize: 15.5, height: 1.6),
+    listIndent: 24,
     checkbox: TextStyle(color: accent, fontSize: 17),
   );
 }
@@ -118,8 +118,7 @@ Widget buildMarkdown(String text, Color fg, bool isDark, {bool mine = false}) {
 
   final built = _hasMarkdown(text)
       ? SelectionArea(child: _markdownBody(text, fg, isDark, mine))
-      : SelectableText(text,
-          style: TextStyle(color: fg, fontSize: 15.5, height: 1.55));
+      : SelectableText(text, style: AppText.body.copyWith(color: fg));
 
   _mdCache[key] = built;
   return built;

@@ -38,11 +38,12 @@ class TextBodyError extends StatelessWidget {
           Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.refresh_rounded, color: c.error, size: 15),
             const SizedBox(width: 4),
-            Text('发送失败，点击重试',
-                style: TextStyle(
-                    color: c.error,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600)),
+            Flexible(
+                child: Text('发送失败，点击重试',
+                    style: TextStyle(
+                        color: c.error,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600))),
           ]),
         ],
       ),

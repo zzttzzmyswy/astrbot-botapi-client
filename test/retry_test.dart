@@ -101,7 +101,7 @@ void main() {
 
   group('isTransientHttpError', () {
     test('SocketException / TimeoutException 视为瞬态', () {
-      expect(isTransientHttpError(SocketException('reset by peer')), isTrue);
+      expect(isTransientHttpError(const SocketException('reset by peer')), isTrue);
       expect(isTransientHttpError(TimeoutException('timed out')), isTrue);
     });
     test('连接级 http ClientException 视为瞬态', () {
@@ -111,7 +111,7 @@ void main() {
     });
     test('普通异常不重试', () {
       expect(isTransientHttpError(StateError('boom')), isFalse);
-      expect(isTransientHttpError(FormatException('bad')), isFalse);
+      expect(isTransientHttpError(const FormatException('bad')), isFalse);
     });
   });
 }

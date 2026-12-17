@@ -29,7 +29,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(60);
+  Size get preferredSize => const Size.fromHeight(68);
 
   @override
   Widget build(BuildContext context) {
@@ -41,7 +41,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         connected ? c.success : (reconnecting ? c.warning : c.error);
 
     return AppBar(
-      toolbarHeight: 60,
+      toolbarHeight: 68,
       titleSpacing: 0,
       leading: Builder(
         builder: (ctx) => IconButton(
@@ -56,63 +56,52 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
           borderRadius: BorderRadius.circular(AppRadius.md),
           onTap: () => Scaffold.of(ctx).openDrawer(),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+            padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
             child: Row(children: [
               _Avatar(
-                  name: accountName, statusColor: statusColor, surface: c.surface),
+                  name: accountName,
+                  statusColor: statusColor,
+                  surface: c.surface),
               const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(accountName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                            fontSize: 16,
-                            height: 1.25,
-                            fontWeight: FontWeight.w600,
-                            color: c.textPrimary)),
-                    const SizedBox(height: 2),
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      // 当前会话标识。Flexible 让超长会话名收缩而非溢出标题栏。
-                      Flexible(
-                        child: Text(sessionName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                fontSize: 12,
-                                height: 1.2,
-                                fontWeight: FontWeight.w500,
-                                color: c.textSecondary)),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 5),
-                        child: Text('·',
-                            style: TextStyle(
-                                fontSize: 12, color: c.textTertiary)),
-                      ),
-                      if (streaming) ...[
-                        _TypingDots(color: c.primary),
-                        const SizedBox(width: 4),
-                        Text('正在输入',
-                            style: TextStyle(
-                                fontSize: 12,
-                                height: 1.2,
-                                color: c.primary,
-                                fontWeight: FontWeight.w500)),
-                      ] else
-                        Text(statusText,
-                            style: TextStyle(
-                                fontSize: 12,
-                                height: 1.2,
-                                color: statusColor,
-                                fontWeight: FontWeight.w500)),
-                    ]),
-                  ],
-                ),
-              ),
+                  child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.45,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(sessionName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 17,
+                                  height: 1.25,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.textPrimary)),
+                          const SizedBox(height: 3),
+                          Row(children: [
+                            Flexible(
+                                child: Text(accountName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        height: 1.25,
+                                        color: c.textSecondary))),
+                            const SizedBox(width: 6),
+                            if (streaming) ...[
+                              _TypingDots(color: c.primary),
+                              const SizedBox(width: 4)
+                            ],
+                            Text(streaming ? '正在输入' : statusText,
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    height: 1.25,
+                                    color: streaming ? c.primary : statusColor,
+                                    fontWeight: FontWeight.w600)),
+                          ]),
+                        ],
+                      ))),
             ]),
           ),
         ),
@@ -123,7 +112,7 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
           onPressed: onToggleAutoPlay,
           isSelected: autoPlay,
           style: IconButton.styleFrom(
-            backgroundColor: autoPlay ? c.primarySoft : Colors.transparent,
+            backgroundColor: autoPlay ? c.primarySoft : c.surfaceMuted,
           ),
           icon: Icon(
             autoPlay ? Icons.volume_up_rounded : Icons.volume_off_outlined,
@@ -133,11 +122,12 @@ class ChatAppBar extends StatelessWidget implements PreferredSizeWidget {
         ),
         IconButton(
           tooltip: '设置',
+          style: IconButton.styleFrom(backgroundColor: c.surfaceMuted),
           icon: Icon(Icons.tune_rounded, size: 22, color: c.textSecondary),
           onPressed: () => Navigator.push(context,
               MaterialPageRoute(builder: (_) => const SettingsScreen())),
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 10),
       ],
     );
   }
@@ -158,19 +148,19 @@ class _Avatar extends StatelessWidget {
         ? null
         : name.trim().characters.first.toUpperCase();
     return SizedBox(
-      width: 38,
-      height: 38,
+      width: 40,
+      height: 40,
       child: Stack(clipBehavior: Clip.none, children: [
         Container(
-          width: 38,
-          height: 38,
+          width: 40,
+          height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: g),
-            borderRadius: BorderRadius.circular(12),
+            shape: BoxShape.circle,
           ),
           child: initial == null
               ? const Icon(Icons.smart_toy_rounded,
@@ -182,8 +172,8 @@ class _Avatar extends StatelessWidget {
                       fontWeight: FontWeight.w700)),
         ),
         Positioned(
-          right: -2,
-          bottom: -2,
+          right: -1,
+          bottom: -1,
           child: AnimatedContainer(
             duration: AppMotion.normal,
             width: 12,

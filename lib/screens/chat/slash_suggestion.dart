@@ -7,6 +7,12 @@ class SlashCommand {
   final String cmd;
   final String desc;
   const SlashCommand(this.cmd, this.desc);
+  IconData get icon => switch (cmd) {
+        '/provider' => Icons.hub_outlined,
+        '/reset' => Icons.restart_alt_rounded,
+        '/help' => Icons.help_outline_rounded,
+        _ => Icons.terminal_rounded,
+      };
 }
 
 class SlashSuggestionPanel extends StatelessWidget {
@@ -32,19 +38,17 @@ class SlashSuggestionPanel extends StatelessWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.only(left: 10, right: 10, bottom: 6),
-        constraints: const BoxConstraints(maxHeight: 220),
+        margin: const EdgeInsets.only(left: 12, right: 12, bottom: 4),
+        constraints: BoxConstraints(
+            maxHeight: ((MediaQuery.sizeOf(context).height -
+                        MediaQuery.viewInsetsOf(context).bottom) *
+                    .36)
+                .clamp(64, 216)),
         decoration: BoxDecoration(
           color: bg,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadius.xl),
           border: Border.all(color: div, width: 0.5),
-          boxShadow: [
-            BoxShadow(
-                color: Colors.black.withValues(
-                    alpha: isDark ? 0.4 : 0.08),
-                blurRadius: 12,
-                offset: const Offset(0, 2)),
-          ],
+          boxShadow: AppShadows.card(isDark),
         ),
         clipBehavior: Clip.antiAlias,
         child: ListView.separated(
@@ -52,7 +56,7 @@ class SlashSuggestionPanel extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 4),
           itemCount: matches.length,
           separatorBuilder: (_, __) =>
-              Divider(height: 1, thickness: 0.5, color: div, indent: 50),
+              Divider(height: 1, thickness: 0.5, color: div, indent: 58),
           itemBuilder: (_, i) {
             final c = matches[i];
             return InkWell(
@@ -62,14 +66,13 @@ class SlashSuggestionPanel extends StatelessWidget {
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 child: Row(children: [
                   Container(
-                    width: 28,
-                    height: 28,
+                    width: 36,
+                    height: 36,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                         color: accent.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(8)),
-                    child: Icon(Icons.terminal_rounded,
-                        size: 16, color: accent),
+                    child: Icon(c.icon, size: 16, color: accent),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -85,7 +88,7 @@ class SlashSuggestionPanel extends StatelessWidget {
                                 fontFamily: 'monospace')),
                         const SizedBox(height: 1),
                         Text(c.desc,
-                            style: TextStyle(color: sub, fontSize: 12)),
+                            style: TextStyle(color: sub, fontSize: 13)),
                       ])),
                 ]),
               ),

@@ -93,11 +93,14 @@ class _DownloadManageScreenState extends ConsumerState<DownloadManageScreen> {
         DownloadCategory.file => Icons.insert_drive_file_rounded,
       };
 
-  Color _tintFor(DownloadCategory c) => switch (c) {
-        DownloadCategory.image => const Color(0xFF3B82F6),
-        DownloadCategory.audio => const Color(0xFF6D5DF0),
-        DownloadCategory.file => const Color(0xFF16A37F),
-      };
+  Color _tintFor(DownloadCategory category) {
+    final c = AppColors.of(context);
+    return switch (category) {
+      DownloadCategory.image => c.tool,
+      DownloadCategory.audio => c.primary,
+      DownloadCategory.file => c.warning,
+    };
+  }
 
   Future<void> _open(DownloadEntry e) async {
     switch (e.category) {
@@ -125,9 +128,8 @@ class _DownloadManageScreenState extends ConsumerState<DownloadManageScreen> {
 
   Future<void> _share(DownloadEntry e) async {
     try {
-      await Share.shareXFiles([
-        XFile(e.path, name: e.name, mimeType: mimeForExtension(e.path))
-      ]);
+      await Share.shareXFiles(
+          [XFile(e.path, name: e.name, mimeType: mimeForExtension(e.path))]);
     } catch (err) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -178,88 +180,111 @@ class _DownloadManageScreenState extends ConsumerState<DownloadManageScreen> {
       backgroundColor: bg,
       appBar: AppBar(
         title: const Text('下载管理'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Center(
-              child: Text(
-                '${_entries.length} 项 · ${_fmtSize(totalSize)}',
-                style: TextStyle(fontSize: 12, color: sub),
-              ),
-            ),
-          ),
-        ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: Column(children: [
-                _TabBar(
-                    tabs: _tabs,
-                    counts: [
-                      _entries.length,
-                      _countOf(DownloadCategory.image),
-                      _countOf(DownloadCategory.audio),
-                      _countOf(DownloadCategory.file),
-                    ],
-                    selected: _tab,
-                    onSelect: (i) => setState(() => _tab = i),
-                    fg: fg,
-                    sub: sub,
-                    card: card),
-                Expanded(
-                    child: _visible.isEmpty
-                        ? _EmptyState(sub: sub)
-                        : ListView.builder(
-                            padding: EdgeInsets.fromLTRB(12, 6, 12,
-                                24 + MediaQuery.paddingOf(context).bottom),
-                            itemCount: _visible.length,
-                            itemBuilder: (_, i) => _entryTile(
-                                _visible[i], fg, sub, card, dark),
-                          )),
-              ]),
-            ),
+      body: Center(
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: _loading
+                  ? const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : RefreshIndicator(
+                      onRefresh: _load,
+                      child: Column(children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(18, 20, 18, 10),
+                          child: Row(children: [
+                            Icon(Icons.folder_open_rounded, color: c.primary),
+                            const SizedBox(width: 10),
+                            Expanded(
+                                child: Text('本地文件',
+                                    style: AppText.title.copyWith(color: fg))),
+                            Flexible(
+                                child: Text(
+                                    '${_entries.length} 项 · ${_fmtSize(totalSize)}',
+                                    style:
+                                        TextStyle(fontSize: 13, color: sub))),
+                          ]),
+                        ),
+                        _TabBar(
+                            tabs: _tabs,
+                            counts: [
+                              _entries.length,
+                              _countOf(DownloadCategory.image),
+                              _countOf(DownloadCategory.audio),
+                              _countOf(DownloadCategory.file),
+                            ],
+                            selected: _tab,
+                            onSelect: (i) => setState(() => _tab = i),
+                            fg: fg,
+                            sub: sub,
+                            card: card),
+                        Expanded(
+                            child: _visible.isEmpty
+                                ? _EmptyState(sub: sub)
+                                : ListView.builder(
+                                    padding: EdgeInsets.fromLTRB(
+                                        16,
+                                        8,
+                                        16,
+                                        24 +
+                                            MediaQuery.paddingOf(context)
+                                                .bottom),
+                                    itemCount: _visible.length,
+                                    itemBuilder: (_, i) => _entryTile(
+                                        _visible[i], fg, sub, card, dark),
+                                  )),
+                      ]),
+                    ))),
     );
   }
 
-  Widget _entryTile(DownloadEntry e, Color fg, Color sub, Color card,
-          bool dark) =>
+  Widget _entryTile(
+          DownloadEntry e, Color fg, Color sub, Color card, bool dark) =>
       Container(
-        margin: const EdgeInsets.only(bottom: 8),
+        margin: const EdgeInsets.only(bottom: 10),
         decoration: BoxDecoration(
           color: card,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: AppColors.of(context).border, width: 0.5),
         ),
         child: ListTile(
-          leading: e.category == DownloadCategory.image &&
-                  File(e.path).existsSync()
-              ? ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.file(File(e.path),
-                      width: 44, height: 44, fit: BoxFit.cover),
-                )
-              : Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: _tintFor(e.category)
-                        .withValues(alpha: dark ? 0.28 : 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(_iconFor(e.category),
-                      color: _tintFor(e.category), size: 22),
-                ),
+          contentPadding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+          leading:
+              e.category == DownloadCategory.image && File(e.path).existsSync()
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.file(File(e.path),
+                          width: 44,
+                          height: 44,
+                          fit: BoxFit.cover,
+                          frameBuilder: (_, child, frame, sync) =>
+                              frame == null && !sync
+                                  ? Icon(Icons.image_outlined, color: sub)
+                                  : child,
+                          errorBuilder: (_, __, ___) =>
+                              Icon(Icons.broken_image_outlined, color: sub)),
+                    )
+                  : Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: _tintFor(e.category)
+                            .withValues(alpha: dark ? 0.28 : 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(_iconFor(e.category),
+                          color: _tintFor(e.category), size: 22),
+                    ),
           title: Text(e.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w500)),
+              style: TextStyle(
+                  color: fg, fontSize: 15, fontWeight: FontWeight.w600)),
           subtitle: Padding(
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               '${_fmtTime(e.createdAt)} · ${_fmtSize(File(e.path).lengthSync())}',
-              style: TextStyle(color: sub, fontSize: 11.5),
+              style: TextStyle(color: sub, fontSize: 12.5),
             ),
           ),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -268,7 +293,8 @@ class _DownloadManageScreenState extends ConsumerState<DownloadManageScreen> {
                     ? Icons.play_arrow_rounded
                     : Icons.open_in_new_rounded,
                 onTap: () => _open(e)),
-            _ActionIcon(icon: Icons.delete_outline_rounded, onTap: () => _delete(e)),
+            _ActionIcon(
+                icon: Icons.delete_outline_rounded, onTap: () => _delete(e)),
           ]),
         ),
       );
@@ -293,10 +319,10 @@ class _TabBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 8),
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: card.withValues(alpha: 0.9),
+        color: AppColors.of(context).surfaceMuted,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(children: [
@@ -305,21 +331,21 @@ class _TabBar extends StatelessWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => onSelect(i),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+              child: AnimatedContainer(
+                duration: AppMotion.fast,
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 decoration: BoxDecoration(
-                  color: selected == i
-                      ? AppColors.of(context).primary
-                      : Colors.transparent,
+                  color: selected == i ? card : Colors.transparent,
                   borderRadius: BorderRadius.circular(9),
                 ),
                 child: Text(
                   '${tabs[i]} ${counts[i]}',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: selected == i ? Colors.white : sub,
-                    fontSize: 12.5,
-                    fontWeight: selected == i ? FontWeight.w600 : FontWeight.w500,
+                    color: selected == i ? AppColors.of(context).primary : sub,
+                    fontSize: 13,
+                    fontWeight:
+                        selected == i ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
               ),
@@ -337,22 +363,16 @@ class _ActionIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sub = AppColors.of(context).textSecondary;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: sub.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 17, color: sub),
-        ),
-      ),
+    final c = AppColors.of(context);
+    final delete = icon == Icons.delete_outline_rounded;
+    return IconButton(
+      tooltip: delete
+          ? '删除'
+          : icon == Icons.play_arrow_rounded
+              ? '播放'
+              : '打开',
+      icon: Icon(icon, size: 21, color: delete ? c.textSecondary : c.primary),
+      onPressed: onTap,
     );
   }
 }
@@ -364,14 +384,21 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.download_for_offline_rounded, size: 56, color: sub.withValues(alpha: 0.5)),
-        const SizedBox(height: 12),
-        Text('暂无下载内容', style: TextStyle(color: sub, fontSize: 14)),
-        const SizedBox(height: 4),
-        Text('astrbot 发送的图片、文件、音频会出现在这里',
-            style: TextStyle(color: sub.withValues(alpha: 0.7), fontSize: 12)),
-      ]),
+      child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            CircleAvatar(
+                radius: 36,
+                backgroundColor: AppColors.of(context).primarySoft,
+                child: Icon(Icons.file_download_outlined,
+                    size: 34, color: AppColors.of(context).primary)),
+            const SizedBox(height: 12),
+            Text('暂无下载内容', style: TextStyle(color: sub, fontSize: 14)),
+            const SizedBox(height: 4),
+            Text('已下载的图片、音频和文件会显示在这里',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: sub, fontSize: 13)),
+          ])),
     );
   }
 }
