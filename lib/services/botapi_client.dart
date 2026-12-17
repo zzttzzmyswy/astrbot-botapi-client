@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import '../models/botapi_event.dart';
 import '../services/session_store.dart' show kDefaultSessionId;
 import '../util/reconnect.dart';
-import '../util/retry.dart';
 
 /// botapi SSE 流客户端：长连接 /stream 收回复，断连退避重连。
 /// 发送不在本类（走 BotApiHttp.sendMessage）；本类只管收。
@@ -60,10 +59,12 @@ class BotApiClient {
     return '$s/api/v1/botapi';
   }
 
-  /// 开 SSE 流。sinceCursor 为上次最大 history int id，用于断连补漏。
+  /// 保留 sinceCursor 整数游标。v3.0.8 的补漏由 provider 在重连后拉取历史。
   Future<void> connect({int? sinceCursor}) async {
     if (_disposed) return;
     final gen = ++_connectGen;
+    _reconnectTimer?.cancel();
+    _idleWatchdog?.cancel();
     _sinceCursor = sinceCursor;
     _setState(ConnState.connecting);
     try {
@@ -81,14 +82,17 @@ class BotApiClient {
       });
       _httpClient?.close();
       _httpClient = http.Client();
-      final streamedResponse = await withRetry(
-        () => sendRequest(_httpClient!, request),
-        isTransient: isTransientHttpError,
-        maxAttempts: 3,
-        delayFor: (i) => Duration(milliseconds: 1000 << i),
-      );
-      if (gen != _connectGen) return; // 被更新的内部重连超越，本轮作废
-      if (streamedResponse.statusCode != 200) {
+      // 每次握手由同一个退避计时器调度，已 finalize 的请求不能复用。
+      final streamedResponse = await sendRequest(_httpClient!, request);
+      if (gen != _connectGen || streamedResponse.statusCode != 200) {
+        await streamedResponse.stream.listen(null).cancel();
+        if (gen != _connectGen) return;
+        _httpClient?.close();
+        final code = streamedResponse.statusCode;
+        if (code >= 500 || code == 408 || code == 429) {
+          _scheduleReconnect();
+          return;
+        }
         _eventController.add(BotApiEvent.fromSse('error', {
           'code': 'CONNECT_FAILED',
           'message': 'HTTP ${streamedResponse.statusCode}',
@@ -102,7 +106,10 @@ class BotApiClient {
       _startIdleWatchdog();
       _parseStream(streamedResponse, gen);
     } catch (e) {
-      if (gen == _connectGen) _scheduleReconnect();
+      if (gen == _connectGen) {
+        _httpClient?.close();
+        _scheduleReconnect();
+      }
     }
   }
 
@@ -129,19 +136,10 @@ class BotApiClient {
   /// 跟踪最近一次推入状态流的状态（供看门狗判定是否「已连接」）。
   ConnState _lastState = ConnState.disconnected;
 
-  /// 强制重连：关闭 http client 打断 SSE 流，_parseStream 的 finally 会走既有重连。
   void _forceReconnect() {
-    _idleWatchdog?.cancel();
-    try {
-      _httpClient?.close();
-    } catch (_) {}
-    // 关 client 后流会 end/throw；若未触发（极端），兜底直接排重连。
-    Future.delayed(const Duration(milliseconds: 500), () {
-      if (!_disposed && _lastState != ConnState.disconnected) {
-        _setState(ConnState.disconnected);
-        _scheduleReconnect();
-      }
-    });
+    ++_connectGen;
+    _httpClient?.close();
+    _scheduleReconnect();
   }
 
   void _parseStream(http.StreamedResponse resp, int gen) async {
@@ -159,11 +157,13 @@ class BotApiClient {
         } else if (line.startsWith('event:')) {
           eventType = line.substring(6).trim();
         } else if (line.startsWith('data:')) {
-          dataBuf.write(line.substring(5).trim());
-        } else if (line.isEmpty && eventType != null) {
+          if (dataBuf.isNotEmpty) dataBuf.write('\n');
+          dataBuf.write(line.substring(line.startsWith('data: ') ? 6 : 5));
+        } else if (line.isEmpty) {
           final raw = dataBuf.toString();
           dataBuf.clear();
-          final type = eventType;
+          final type =
+              eventType == null || eventType.isEmpty ? 'message' : eventType;
           eventType = null;
           if (raw.isEmpty) {
             if (type == 'ping') {
@@ -178,7 +178,6 @@ class BotApiClient {
         }
       }
     } catch (_) {}
-    _idleWatchdog?.cancel(); // 无论原因结束都先取消看门狗
     if (gen != _connectGen) return; // 被超越：不触发重连（由超越轮接管）
     if (!_disposed) {
       _setState(ConnState.disconnected);
@@ -205,7 +204,9 @@ class BotApiClient {
   }
 
   Future<void> dispose() async {
+    if (_disposed) return;
     _disposed = true;
+    ++_connectGen;
     _reconnectTimer?.cancel();
     _idleWatchdog?.cancel();
     _httpClient?.close();

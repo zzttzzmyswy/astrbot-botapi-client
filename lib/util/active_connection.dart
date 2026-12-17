@@ -33,6 +33,7 @@ class ActiveConnection {
   }
 
   /// 本轮 intent 是否仍是最新的（未被更新的 `connect()` 超越）。
+  int get intent => _intent;
   bool isCurrent(int intent) => intent == _intent;
 
   /// 安装新连接：先拆旧的（cancel sub + dispose client），再存新的。
@@ -42,10 +43,12 @@ class ActiveConnection {
     required StreamSubscription<BotApiEvent> eventSub,
     required StreamSubscription<ConnState> stateSub,
   }) async {
-    await _teardown();
+    // 在首个 await 前完成所有权交换，避免并发 install 覆盖未释放的连接。
+    final cleanup = _teardown();
     _client = client;
     _eventSub = eventSub;
     _stateSub = stateSub;
+    await cleanup;
   }
 
   /// 拆掉当前连接（cancel sub + dispose client），不装新的。
@@ -55,11 +58,16 @@ class ActiveConnection {
   }
 
   Future<void> _teardown() async {
-    await _eventSub?.cancel();
+    final events = _eventSub;
+    final states = _stateSub;
+    final client = _client;
     _eventSub = null;
-    await _stateSub?.cancel();
     _stateSub = null;
-    await _client?.dispose();
     _client = null;
+    await Future.wait([
+      if (events != null) events.cancel(),
+      if (states != null) states.cancel(),
+      if (client != null) client.dispose(),
+    ]);
   }
 }
