@@ -54,7 +54,7 @@ void main() {
 
   group('whitelistGuideFor — 描述品牌中立', () {
     // 引导文案不点名具体厂商(荣耀/华为/小米/OPPO/vivo 等),统一用「某些机型」。
-    const _brandWords = [
+    const brandWords = [
       '荣耀', '华为', '小米', 'OPPO', 'OnePlus', 'Realme', 'vivo', 'iQOO',
       'MIUI', 'HyperOS', 'ColorOS', 'OriginOS', 'Funtouch', 'PowerGenie',
     ];
@@ -70,7 +70,7 @@ void main() {
         final g = whitelistGuideFor(info);
         expect(g.needsGuide, true);
         expect(g.reason, contains('某些机型'));
-        for (final w in _brandWords) {
+        for (final w in brandWords) {
           expect(g.reason, isNot(contains(w)),
               reason: 'reason 不应点名品牌「$w」');
         }

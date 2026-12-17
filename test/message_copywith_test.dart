@@ -3,7 +3,7 @@ import 'package:astrbot_app/models/message.dart';
 
 void main() {
   test('copyWith(uploadProgress: null) clears the field, not falls back to old', () {
-    final m = LocalMessage(
+    const m = LocalMessage(
       msgType: 'image',
       isFromMe: true,
       status: MessageStatus.uploading,
