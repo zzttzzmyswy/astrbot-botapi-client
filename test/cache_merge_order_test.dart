@@ -4,6 +4,7 @@
 // - 同一 created_at 的行按落库顺序返回（思考不跑到正文之后）
 // - mergeHistory 关联本地实时行时同时置 sent（不再残留「发送中」）
 // - 秒级服务端时间戳不会让后发生的行排到已贴 id 的毫秒级本地行之前
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -82,5 +83,107 @@ void main() {
     final rows = await c.getMessages(accountId: part);
     final y = rows.firstWhere((m) => m.content == 'y');
     expect(y.createdAt, 100000);
+  });
+
+  test('并发同步同一历史 id 只入库一次', () async {
+    final c = CacheService();
+    await c.db;
+    await Future.wait(List.generate(
+        12,
+        (_) => c.mergeHistory(const [
+              HistoryRow(
+                  messageId: 7,
+                  role: 'assistant',
+                  type: 'text',
+                  content: 'hi',
+                  timestamp: 100),
+            ], accountId: part)));
+    expect(await c.getMessageCount(accountId: part), 1);
+  });
+
+  test('同文思考和正文分别去重并按类型关联历史', () async {
+    final c = CacheService();
+    for (final type in ['thinking', 'text']) {
+      expect(
+          await c.upsertBotText(
+              LocalMessage(
+                  msgType: type,
+                  content: 'OK',
+                  isFromMe: false,
+                  createdAt: 100000),
+              accountId: part),
+          isTrue);
+    }
+    await c.mergeHistory(const [
+      HistoryRow(
+          messageId: 8,
+          role: 'assistant',
+          type: 'text',
+          content: 'OK',
+          timestamp: 100),
+    ], accountId: part);
+    expect(
+        (await c.getMessages(accountId: part))
+            .singleWhere((m) => m.serverId == 8)
+            .msgType,
+        'text');
+  });
+
+  test('后补入的同秒旧页按 server_id 排序', () async {
+    final c = CacheService();
+    for (final id in [2, 1]) {
+      await c.mergeHistory([
+        HistoryRow(
+            messageId: id,
+            role: 'assistant',
+            type: 'text',
+            content: '$id',
+            timestamp: 100)
+      ], accountId: part);
+    }
+    expect(
+        (await c.getMessages(accountId: part)).map((m) => m.serverId), [1, 2]);
+  });
+
+  test('媒体更新与同毫秒服务端历史不得互相覆盖', () async {
+    final c = CacheService();
+    await c.mergeHistory(const [
+      HistoryRow(
+          messageId: 1,
+          role: 'assistant',
+          type: 'text',
+          content: 'title',
+          timestamp: 10)
+    ], accountId: part);
+    await c.upsert(
+        const LocalMessage(
+            msgType: 'image',
+            localPath: 'image',
+            isFromMe: false,
+            createdAt: 10000),
+        accountId: part);
+    expect((await c.getMessages(accountId: part)).map((m) => m.msgType),
+        containsAll(['text', 'image']));
+  });
+
+  test('并发首次访问仅执行一轮 schema 修复', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    final path = '${dir.path}/old.db';
+    final raw = await openDatabase(path,
+        version: 6,
+        onCreate: (d, v) => d.execute(
+            'CREATE TABLE messages (id INTEGER PRIMARY KEY, msg_type TEXT, content TEXT, is_from_me INTEGER, status TEXT, created_at INTEGER)'));
+    await raw.close();
+    CacheService.dbPathOverride = path;
+    final c = CacheService();
+    addTearDown(() async {
+      await c.close();
+      await dir.delete(recursive: true);
+    });
+    final results = await Future.wait(List.generate(8, (_) => c.db));
+    expect(results.toSet(), hasLength(1));
+    final cols = await results.first.rawQuery('PRAGMA table_info(messages)');
+    expect(cols.map((e) => e['name']),
+        containsAll(['server_id', 'session_id', 'local_path']));
   });
 }

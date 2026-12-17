@@ -25,7 +25,7 @@ HistoryMergeAction historyMergePlan({
 }
 
 class CacheService {
-  static Database? _db;
+  static Future<Database>? _db;
 
   /// 测试 seams：注入数据库路径（如 inMemoryDatabasePath）绕过平台路径解析。
   /// 生产代码不应用；仅用于单测隔离 DB。
@@ -38,11 +38,18 @@ class CacheService {
     _db = null;
   }
 
-  Future<Database> get db async {
-    if (_db != null) return _db!;
-    _db = await _initDb();
-    await _ensureSchema(_db!);
-    return _db!;
+  // 全部调用者共享打开和迁移过程，避免发布未完成迁移的句柄。
+  Future<Database> get db => _db ??= _openReady();
+
+  Future<Database> _openReady() async {
+    try {
+      final database = await _initDb();
+      await _ensureSchema(database);
+      return database;
+    } catch (_) {
+      _db = null;
+      rethrow;
+    }
   }
 
   /// 幂等保证 schema：即便 onUpgrade 因故未跑（旧库 user_version 与代码版本错位），
@@ -69,13 +76,14 @@ class CacheService {
     // session_id 语义从「账户id」升级为「账户id:会话id」。
     // 在 schema 建立(含 onUpgrade 加列)之后执行,幂等且每次打开都跑:
     // 已迁移的行 instr(':')>0 不受影响;新库无旧行,no-op。
-    await rekeyLegacySessions();
+    await _rekeyLegacySessions(db);
   }
 
   /// 幂等 re-key：session_id 语义从「账户id」升级为「账户id:会话id」。
   /// 账户 id 不含冒号（base36+计数器），故 instr(session_id, ':')=0 精准匹配旧行。
-  Future<void> rekeyLegacySessions() async {
-    final d = await db;
+  Future<void> rekeyLegacySessions() async => _rekeyLegacySessions(await db);
+
+  Future<void> _rekeyLegacySessions(Database d) async {
     await d.rawUpdate(
         "UPDATE messages SET session_id = session_id || ':default' "
         "WHERE session_id IS NOT NULL AND instr(session_id, ':') = 0");
@@ -209,8 +217,9 @@ class CacheService {
       final rows = await txn.query(
         'messages',
         where:
-            'is_from_me = 0 AND content = ? AND created_at > ? AND session_id IS ?',
+            'is_from_me = 0 AND msg_type = ? AND content = ? AND created_at > ? AND session_id IS ?',
         whereArgs: [
+          msg.msgType,
           msg.content ?? '',
           msg.createdAt - 300000,
           accountId,
@@ -234,13 +243,29 @@ class CacheService {
     return rows.isNotEmpty;
   }
 
-  /// Insert or update by created_at（媒体消息状态随时间变化用）。
+  /// 晚到的回执只能修改原分区的现有记录，不能复活已删除的消息。
+  Future<void> setOutboundStatus(
+      String key, int createdAt, MessageStatus status) async {
+    final d = await db;
+    await d.update('messages', {'status': status.name},
+        where:
+            'session_id = ? AND created_at = ? AND is_from_me = 1 AND server_id IS NULL',
+        whereArgs: [key, createdAt]);
+  }
+
+  /// 媒体状态更新不能覆盖同毫秒落库的其他类型或方向的消息。
   Future<void> upsert(LocalMessage msg, {String? accountId}) async {
     final d = await db;
     await d.transaction((txn) async {
       final rows = await txn.query('messages',
-          where: 'created_at = ? AND session_id IS ?',
-          whereArgs: [msg.createdAt, accountId],
+          where:
+              'created_at = ? AND session_id IS ? AND msg_type = ? AND is_from_me = ?',
+          whereArgs: [
+            msg.createdAt,
+            accountId,
+            msg.msgType,
+            msg.isFromMe ? 1 : 0
+          ],
           limit: 1);
       if (rows.isEmpty) {
         await txn.insert('messages', msg.toMap()..['session_id'] = accountId);
@@ -253,14 +278,11 @@ class CacheService {
 
   /// 读取指定账户的消息。[limit] 为 null 时加载全部；返回按时间正序。
   ///
-  /// 同一 created_at 的多行按本地自增 id（即落库顺序）排：服务端历史时间戳只到
-  /// 秒，同一轮回复的「思考 + 正文」常落在同一秒，仅按 created_at 排序时顺序
-  /// 不确定，实测会出现「思考过程」排在回复正文之后。mergeHistory 按服务端行序
-  /// 插入、实时落库按到达顺序插入，故 id 是可靠的次序键；分页 offset 也因此稳定。
+  /// 同秒历史按服务端 id 排序（旧页可能后到），实时行再按本地 id 排序。
   Future<List<LocalMessage>> getMessages(
       {String? accountId, int? limit, int offset = 0}) async {
     final d = await db;
-    const order = 'created_at DESC, id DESC';
+    const order = 'created_at DESC, server_id DESC, id DESC';
     final rows = accountId == null
         ? await d.query('messages', orderBy: order, limit: limit, offset: offset)
         : await d.query('messages',
@@ -294,6 +316,14 @@ class CacheService {
   Future<int> mergeHistory(List<HistoryRow> rows, {required String accountId}) async {
     if (rows.isEmpty) return 0;
     final d = await db;
+    final maxId =
+        await d.transaction((txn) => _mergeRows(txn, rows, accountId));
+    await reconcileInterruptedPlaceholders(accountId: accountId);
+    return maxId;
+  }
+
+  Future<int> _mergeRows(
+      Transaction d, List<HistoryRow> rows, String accountId) async {
     int maxId = 0;
     for (final row in rows) {
       if (row.messageId > maxId) maxId = row.messageId;
@@ -308,10 +338,11 @@ class CacheService {
       // 未贴 id 的实时行(多为本回合刚落库),按内容+角色匹配足够且时钟鲁棒。
       final live = await d.query('messages',
           where:
-              'session_id = ? AND server_id IS NULL AND is_from_me = ? AND content = ?',
+              'session_id = ? AND server_id IS NULL AND is_from_me = ? AND msg_type = ? AND content = ?',
           whereArgs: [
             accountId,
             row.role == 'user' ? 1 : 0,
+            row.type,
             row.content,
           ],
           orderBy: 'created_at DESC',
@@ -348,8 +379,6 @@ class CacheService {
         });
       }
     }
-    // 合并完历史行后,清除被完整回复覆盖的中断占位行(熄屏假中断场景)。
-    await reconcileInterruptedPlaceholders(accountId: accountId);
     return maxId;
   }
 
@@ -422,7 +451,7 @@ class CacheService {
   }
 
   Future<void> close() async {
-    await _db?.close();
+    await (await _db)?.close();
     _db = null;
   }
 }
