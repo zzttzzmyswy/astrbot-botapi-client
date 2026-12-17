@@ -36,6 +36,7 @@ class PlayQueue {
   /// 手动切换:把 current 换成新 key(停旧播新),待播队列保留。
   /// 返回新 key,调用方立即播放。
   String? replaceCurrent(String key) {
+    _queue.remove(key);
     _current = key;
     return key;
   }

@@ -39,4 +39,14 @@ void main() {
     expect(q.current, isNull);
     expect(q.queue, isEmpty);
   });
+
+  test('手动选中待播语音后不再重复排队', () {
+    final q = PlayQueue()
+      ..enqueue('a')
+      ..enqueue('b')
+      ..enqueue('c');
+    q.replaceCurrent('b');
+    expect(q.markComplete(), 'c');
+    expect(q.markComplete(), isNull);
+  });
 }

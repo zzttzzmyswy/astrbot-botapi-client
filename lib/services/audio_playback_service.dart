@@ -62,7 +62,9 @@ class AudioPlaybackNotifier extends StateNotifier<PlaybackState> {
     // and would fail to clear completed→null. Instead rebuild PlaybackState
     // explicitly so null (idle) is representable.
     _stateSub = _player.onPlayerStateChanged.listen((s) {
-      if (s == PlayerState.completed) return; // handled by onPlayerComplete
+      if (state.currentKey == null || s == PlayerState.completed) {
+        return; // handled by onPlayerComplete
+      }
       state = PlaybackState(
         currentKey: state.currentKey,
         playerState: s,
@@ -92,6 +94,8 @@ class AudioPlaybackNotifier extends StateNotifier<PlaybackState> {
     }
     // 切到别条:停旧(保留待播队列)
     await _player.stop();
+    if (!mounted) return;
+    _msgByKey.remove(_queue.current);
     _queue.replaceCurrent(key);
     await _playKey(key);
   }
@@ -106,10 +110,10 @@ class AudioPlaybackNotifier extends StateNotifier<PlaybackState> {
   }
 
   Future<void> stop() async {
-    await _player.stop();
     _queue.clear();
     _msgByKey.clear();
     state = const PlaybackState();
+    await _player.stop();
   }
 
   Future<void> seek(Duration pos) async {
@@ -122,29 +126,26 @@ class AudioPlaybackNotifier extends StateNotifier<PlaybackState> {
     if (m == null) return;
     // botapi: 音频在收到事件时已由 provider 下载到 localPath（单次有效 URL，无法重取）。
     final path = m.localPath;
-    state = state.copyWith(currentKey: key, loading: false, position: Duration.zero, duration: Duration.zero);
+    state = PlaybackState(currentKey: key, queue: _queue.queue);
     if (path == null || path.isEmpty) {
-      _failCurrent();
+      await _onComplete();
       return;
     }
     try {
       await _player.play(DeviceFileSource(path));
     } catch (_) {
-      _failCurrent();
+      if (mounted && _queue.current == key) await _onComplete();
     }
-  }
-
-  /// 下载/播放失败:跳过当前,接下一条(避免一条坏消息卡死队列)。
-  void _failCurrent() {
-    _onComplete();
   }
 
   Future<void> _onComplete() async {
     _msgByKey.remove(_queue.current);
     final next = _queue.markComplete();
-    state = state.copyWith(currentKey: next, queue: _queue.queue,
-        position: Duration.zero, duration: Duration.zero);
-    if (next != null) await _playKey(next);
+    if (next == null) {
+      state = const PlaybackState();
+    } else {
+      await _playKey(next);
+    }
   }
 
   @override

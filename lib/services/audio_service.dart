@@ -1,13 +1,12 @@
 // lib/services/audio_service.dart
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:record/record.dart';
-import 'package:audioplayers/audioplayers.dart';
 import 'package:path_provider/path_provider.dart';
 import 'platform/permission_service.dart';
 
 class AudioService {
   final _recorder = AudioRecorder();
-  final _player = AudioPlayer();
   String? _recordingPath;
   final PermissionService _permission;
 
@@ -15,12 +14,14 @@ class AudioService {
 
   Future<bool> hasPermission() async => _permission.hasMic();
 
-  Future<void> startRecording() async {
-    if (!await _permission.requestMic()) return; // 未授权不录
+  Future<bool> startRecording() async {
+    if (!await _permission.requestMic()) return false; // 未授权不录
     final dir = await getTemporaryDirectory();
     // AAC-LC(m4a)：Android 原生 MediaCodec 编码，体积约为同采样率 WAV 的 1/20，
     // 长录音不再动辄几十 MB。单声道 64kbps 对语音足够，上传/试听均正常。
-    _recordingPath = '${dir.path}/draft_record.m4a';
+    // 上传、重试和播放都持有此路径，下一次录音不得覆盖它。
+    _recordingPath =
+        '${dir.path}/voice_${DateTime.now().microsecondsSinceEpoch}.m4a';
     await _recorder.start(
       const RecordConfig(
         encoder: AudioEncoder.aacLc,
@@ -30,10 +31,16 @@ class AudioService {
       ),
       path: _recordingPath!,
     );
+    return true;
   }
 
   Future<File?> stopRecording() async {
-    final path = await _recorder.stop();
+    final String? path;
+    try {
+      path = await _recorder.stop();
+    } on PlatformException {
+      return null; // 系统中断录音，无可发送的文件
+    }
     if (path != null && File(path).existsSync()) {
       return File(path);
     }
@@ -45,16 +52,5 @@ class AudioService {
     return _recorder.onAmplitudeChanged(interval);
   }
 
-  Future<void> playFile(String path) async {
-    await _player.play(DeviceFileSource(path));
-  }
-
-  Future<void> stopPlaying() async {
-    await _player.stop();
-  }
-
-  Future<void> dispose() async {
-    await _player.dispose();
-    await _recorder.dispose();
-  }
+  Future<void> dispose() => _recorder.dispose();
 }
