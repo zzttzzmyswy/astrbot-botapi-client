@@ -139,4 +139,23 @@ void main() {
       expect(entries.map((e) => e.name).toList(), ['new.zip', 'old.png']);
     });
   });
+
+  test('相同路径只列一次，发送者原件不作为下载文件删除', () async {
+    final file = await touch('shared.png');
+    final other = await touch('original.png');
+    final entries = await MediaRegistry.build(messages: [
+      for (final i in [1, 2])
+        LocalMessage(
+            msgType: 'image',
+            localPath: file.path,
+            isFromMe: false,
+            createdAt: i),
+      LocalMessage(
+          msgType: 'image',
+          localPath: other.path,
+          isFromMe: true,
+          createdAt: 3),
+    ], attachmentsDir: Directory('${tmp.path}/attachments'));
+    expect(entries.map((e) => e.createdAt), [2]);
+  });
 }
