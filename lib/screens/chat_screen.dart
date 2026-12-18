@@ -26,8 +26,7 @@ import 'chat/slash_suggestion.dart';
 import 'chat/bubbles/message_bubble.dart';
 import 'chat/message_grouping.dart';
 import 'chat/bubbles/streaming_bubble.dart';
-import 'chat/bubbles/thinking_block.dart';
-import 'chat/bubbles/tool_status.dart';
+import 'chat/bubbles/activity_group.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key});
@@ -62,6 +61,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   static const double _maxChatWidth = 840;
   double _w = 360;
   int _lastLen = 0;
+  List<({int start, int time})> _rows = const [];
   ConnState _lastConn = ConnState.disconnected;
   List<LocalMessage> _lastMessages = const [];
   bool _initSync = true;
@@ -141,17 +141,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       _lastLen = s.messages.length;
       _lastConn = s.connectionState;
       _lastMessages = s.messages;
-      _streamingActive = s.streamingText != null;
-      _streamingThinkingActive = s.streamingThinking != null;
+      _rows = _indexRows(s);
+      _streamingActive = s.streamingText?.isNotEmpty == true;
+      _streamingThinkingActive = s.streamingThinking?.isNotEmpty == true;
     }
     ref.listen(chatProvider, (_, n) {
-      final streamingToggled = (n.streamingText != null) != _streamingActive;
+      final streamingToggled =
+          (n.streamingText?.isNotEmpty == true) != _streamingActive;
       final thinkingToggled =
-          (n.streamingThinking != null) != _streamingThinkingActive;
+          (n.streamingThinking?.isNotEmpty == true) != _streamingThinkingActive;
       final needsRebuild = n.messages.length != _lastLen ||
           n.connectionState != _lastConn ||
           n.errorMessage != _state.errorMessage ||
           n.autoPlayVoice != _state.autoPlayVoice ||
+          n.currentAccountId != _state.currentAccountId ||
           n.currentAccountName != _state.currentAccountName ||
           n.currentSessionId != _state.currentSessionId ||
           !identical(n.sessions, _state.sessions) ||
@@ -160,10 +163,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           !identical(n.messages, _lastMessages);
 
       final prevLen = _lastLen;
-      _streamingActive = n.streamingText != null;
-      _streamingThinkingActive = n.streamingThinking != null;
+      _streamingActive = n.streamingText?.isNotEmpty == true;
+      _streamingThinkingActive = n.streamingThinking?.isNotEmpty == true;
       _lastConn = n.connectionState;
-      _lastMessages = n.messages;
+      if (thinkingToggled || !identical(n.messages, _lastMessages)) {
+        _rows = _indexRows(n);
+        _lastMessages = n.messages;
+      }
       if (n.messages.length < _lastLen) _noMoreHistory = false;
       _lastLen = n.messages.length;
 
@@ -202,7 +208,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _w = w.clamp(0, _maxChatWidth);
     final isDark = _isDark;
     final conn = _state.connectionState == ConnState.connected;
-    final n = _itemCount();
+    final n = _rows.length + (_streamingActive ? 1 : 0);
     final slashMatches = _slashMatches;
     final noAccount = _state.currentAccountId == kNoAccount;
 
@@ -429,11 +435,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   String? _dateAtFraction() {
-    final msgs = _state.messages;
-    if (msgs.isEmpty) return null;
-    final idx =
-        (_scrollFraction * (msgs.length - 1)).round().clamp(0, msgs.length - 1);
-    return _dateLabel(msgs[idx].createdAt);
+    if (_rows.isEmpty) return null;
+    final row = (_scrollFraction * (_rows.length - 1)).round();
+    return _dateLabel(_rows[row].time);
   }
 
   void _onThumbDrag(double frac) {
@@ -455,31 +459,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
   }
 
-  int _itemCount() =>
-      _state.messages.length +
-      ((_state.streamingThinking?.isNotEmpty == true) ? 1 : 0) +
-      ((_state.streamingText?.isNotEmpty == true) ? 1 : 0);
+  // 连续系统消息同日合为一行。流式思考视作尾部的一条，增量只刷新组内摘要。
+  static List<({int start, int time})> _indexRows(ChatState state) {
+    final msgs = state.messages;
+    final rows = <({int start, int time})>[];
+    final count =
+        msgs.length + (state.streamingThinking?.isNotEmpty == true ? 1 : 0);
+    for (var i = 0; i < count; i++) {
+      final live = i == msgs.length;
+      final time =
+          live ? DateTime.now().millisecondsSinceEpoch : msgs[i].createdAt;
+      if (i > 0 &&
+          (live || isSystemRow(msgs[i])) &&
+          isSystemRow(msgs[i - 1]) &&
+          _dayKey(time) == _dayKey(rows.last.time)) {
+        continue;
+      }
+      rows.add((start: i, time: time));
+    }
+    return rows;
+  }
 
-  Widget _item(int i) {
+  Widget _item(int rowIndex) {
     final msgs = _state.messages;
-    final hasStreamThinking = _state.streamingThinking?.isNotEmpty == true;
-    final hasStreamText = _state.streamingText?.isNotEmpty == true;
-    if (i < msgs.length) {
-      final m = msgs[i];
-      final curDay = _dayKey(m.createdAt);
-      final prevDay = i == 0 ? null : _dayKey(msgs[i - 1].createdAt);
-      final showDate = prevDay != curDay;
+    if (rowIndex < _rows.length) {
+      final (start: i, :time) = _rows[rowIndex];
+      final showDate =
+          rowIndex == 0 || _dayKey(_rows[rowIndex - 1].time) != _dayKey(time);
       Widget row;
-      if (m.msgType == 'thinking') {
-        row = ThinkingBlock(text: m.content ?? '', isDark: _isDark);
-      } else if (m.msgType == 'tool_status') {
-        row = ToolStatus(text: m.content ?? '');
+      if (i == msgs.length || isSystemRow(msgs[i])) {
+        final last = rowIndex == _rows.length - 1;
+        final end = last ? msgs.length : _rows[rowIndex + 1].start;
+        row = _activity(i, end, last && _streamingThinkingActive);
       } else {
+        final m = msgs[i];
         final prevGrouped = i > 0 && !showDate && sameGroup(msgs[i - 1], m);
         // 最后一条对方消息后紧跟流式内容时，视为同组（不显示时间）。
         final nextGrouped = i + 1 < msgs.length
             ? sameGroup(m, msgs[i + 1])
-            : (!m.isFromMe && hasStreamText && !hasStreamThinking);
+            : (!m.isFromMe && _streamingActive && !_streamingThinkingActive);
         row = MessageBubble(
           m: m,
           maxWidth: _w - 2 * AppSpacing.lg - 8,
@@ -493,25 +511,50 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          DateDivider(label: _dateLabel(m.createdAt), isDark: _isDark),
+          DateDivider(label: _dateLabel(time), isDark: _isDark),
           row,
         ],
       );
-    }
-    int j = i - msgs.length;
-    if (j == 0 && hasStreamThinking) {
-      return Consumer(builder: (ctx, ref, _) {
-        final s = ref.watch(chatProvider.select((s) =>
-            (s.streamingThinking ?? '', s.streamingText?.isNotEmpty == true)));
-        // 正文已开始输出 → 思考阶段结束，停止「正在思考」动画。
-        return ThinkingBlock(text: s.$1, isDark: _isDark, streaming: !s.$2);
-      });
     }
     return Consumer(builder: (ctx, ref, _) {
       final st = ref.watch(chatProvider.select((s) => s.streamingText)) ?? '';
       return StreamingBubble(
           text: st, bw: _w - 2 * AppSpacing.lg - 8, isDark: _isDark);
     });
+  }
+
+  Widget _activity(int start, int end, bool live) {
+    final msgs = _state.messages;
+    final thoughts = <String>[];
+    final tools = <String>[];
+    for (final m in msgs.getRange(start, end)) {
+      (m.msgType == 'thinking' ? thoughts : tools).add(m.content ?? '');
+    }
+    // 用前一条消息定位这一段，流式思考期间插入工具也不重置展开状态。
+    final anchor = start == 0 ? null : msgs[start - 1].createdAt;
+    return Consumer(
+      key: ValueKey((_state.currentAccountId, _state.currentSessionId, anchor)),
+      builder: (context, ref, _) {
+        final (thinking, answering) = live
+            ? ref.watch(chatProvider.select((s) =>
+                (s.streamingThinking, s.streamingText?.isNotEmpty == true)))
+            : (null, false);
+        return Column(children: [
+          if (thoughts.isNotEmpty || thinking?.isNotEmpty == true)
+            ActivityGroup(
+              key: const ValueKey('thinking'),
+              entries: [
+                ...thoughts,
+                if (thinking != null && thinking.isNotEmpty) thinking
+              ],
+              streaming: live && !answering,
+            ),
+          if (tools.isNotEmpty)
+            ActivityGroup(
+                key: const ValueKey('tools'), entries: tools, tools: true),
+        ]);
+      },
+    );
   }
 
   static DateTime _dayKey(int ms) {
